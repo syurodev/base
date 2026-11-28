@@ -74,12 +74,12 @@ Phục vụ qua `fugue mcp-bridge` với token theo phiên (principal `session`,
 
 | Tool | Input | Output |
 | --- | --- | --- |
-| `memory_overview` | (không có) | Pinned block đầy đủ và chỉ mục của collection, trong budget 10 KiB (C-05): entry verified trước, rồi entry mới cập nhật; phần còn lại báo "còn N entry, dùng `memory_search`" |
-| `memory_search` | `query`, `kind?`, `include_invalid?`, `limit?` (mặc định 10, tối đa 30) | Kết quả theo §4 |
-| `memory_get` | `id` hoặc `label` | Entry đầy đủ theo §4 |
-| `memory_write` | `op` (`add`, `update`, `invalidate`), field của entry, `revision` khi cần | `id`, `revision` mới, `verified` sau khi ghi |
+| `fugue_memory_overview` | (không có) | Pinned block đầy đủ và chỉ mục của collection, trong budget 10 KiB (C-05): entry verified trước, rồi entry mới cập nhật; phần còn lại báo "còn N entry, dùng `fugue_memory_search`" |
+| `fugue_memory_search` | `query`, `kind?`, `include_invalid?`, `limit?` (mặc định 10, tối đa 30) | Kết quả theo §4 |
+| `fugue_memory_get` | `id` hoặc `label` | Entry đầy đủ theo §4 |
+| `fugue_memory_write` | `op` (`add`, `update`, `invalidate`), field của entry, `revision` khi cần | `id`, `revision` mới, `verified` sau khi ghi |
 
-- **Đầu phiên**: phần `instructions` của MCP server chứa nội dung của `memory_overview`, cho vendor nào đưa instructions của server vào context. Mô tả của `memory_search` dặn agent gọi `memory_overview` trước nếu chưa thấy chỉ mục. Mỗi vendor được kiểm bằng spike (§11, câu hỏi Q-1).
+- **Đầu phiên**: phần `instructions` của MCP server chứa nội dung của `fugue_memory_overview`, cho vendor nào đưa instructions của server vào context. Mô tả của `fugue_memory_search` dặn agent gọi `fugue_memory_overview` trước nếu chưa thấy chỉ mục. Mỗi vendor được kiểm bằng spike (§11, câu hỏi Q-1).
 - Nội dung entry trả cho agent nằm trong envelope `source=memory` ([an toàn nội dung §4.4](/dev-kit/core-harness/content-safety#44-compaction-và-memory)) khi entry chưa verified. Entry verified vẫn là ghi chú, không phải authority, và không được dùng để vượt rule hay policy.
 - Mô tả tool nói rõ: entry `verified=false` hay `stale` phải được kiểm lại với code trước khi dựa vào; khi thấy entry sai thì `update` hoặc `invalidate` nó thay vì ghi entry mới mâu thuẫn.
 - Giữ cấu hình của vendor (VR-04): Fugue không ghi file vào repo hay home của user để đưa memory vào phiên.
@@ -149,7 +149,7 @@ Một file UTF-8, đọc được bằng mắt và nhập lại không mất th�
 
 | ID | Câu hỏi | Cách trả lời |
 | --- | --- | --- |
-| Q-1 | Vendor nào đưa `instructions` của MCP server vào context (Claude Code, Codex, Antigravity)? | Spike với từng CLI ở version đang hỗ trợ. Vendor không đưa vào thì dựa vào mô tả tool dặn gọi `memory_overview`; ghi kết quả vào trang này |
+| Q-1 | Vendor nào đưa `instructions` của MCP server vào context (Claude Code, Codex, Antigravity)? | **Đã spike (FUG-111):** `claude` (`2.1.331`, `--mcp-config` + `--strict-mcp-config`, `-p`): **Có** (trả đúng codeword sentinel từ `instructions`). `codex` (`0.167.0`, `codex exec -c mcp_servers.*`): **Không** (gọi `initialize` và `tools/list` nhưng model trả `NONE`). `agy` (`1.5.14`, `agy acp --stdio` trong `HOME` cô lập): **Chưa xác minh** (`session/new` lỗi `-32000: Authentication required` khi không ghi vào home thật). Vì `codex` không truyền qua và `agy` chưa xác minh dưới home cô lập, mô tả `fugue_memory_search` dặn agent gọi `fugue_memory_overview` trước nếu chưa thấy overview trong context. |
 | Q-2 | Ngưỡng điểm và cách gộp điểm giữa hai index | **Đã chốt (FUG-114):** Trọng số BM25 mỗi bảng là `label=10`, `keywords=10`, `summary=4`, `body=1`. Chuẩn hoá điểm BM25 âm của SQLite về `[0.20, 1.0)` bằng `(max(-bm25, 0) + 0.25) / (max(-bm25, 0) + 1.25)` để không bị `IDF=0` trên corpus nhỏ. Gộp hai bảng theo `0.65 * word + 0.35 * trigram`, rồi nhân hệ số `verified` (`×1.20`) và độ tươi (`fresh ×1.10`, `unknown ×1.00`, `stale ×0.90`). Khi không có kết quả chính xác, fallback trích tối đa 24 trigram 3 ký tự từ query hợp lệ, truy vấn `OR` trên bảng trigram và lấy tối đa 5 kết quả gắn cờ gần đúng (chứng minh bằng bộ WM-E03). |
 
 ## 12. Evidence
