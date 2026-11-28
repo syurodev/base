@@ -112,30 +112,32 @@ Mã lỗi công khai mới: `memory.revision_conflict`, `memory.contains_secret`
 
 Một file UTF-8, đọc được bằng mắt và nhập lại không mất thông tin.
 
-- Đầu file: frontmatter YAML với `format: fugue-memory/1`, `workspace` (tên lúc xuất), `exported_at`.
-- Mỗi entry, kể cả entry đã vô hiệu, là một khối:
+- Đầu file: frontmatter YAML với `format: fugue-memory/1`, `workspace` (tên lúc xuất), `exported_at` (RFC 3339 UTC).
+- Mỗi entry, kể cả entry đã vô hiệu, là một khối (sắp theo `id` để output ổn định):
   - dòng mở `<!-- fugue:entry -->` và dòng đóng `<!-- /fugue:entry -->`, để `body` chứa heading hay code block nào cũng không làm vỡ ranh giới;
   - một heading `## <label>` cho người đọc;
-  - một code block `yaml` chứa `id`, `kind`, `label`, `summary`, `keywords`, `anchors` (root, path, hash), `author`, `verified`, `validity`, `superseded_by`, `updated_at`, `revision`;
-  - phần còn lại là `body` nguyên văn.
+  - một code block `yaml` chứa `id`, `kind`, `label`, `summary`, `keywords`, `anchors` (root, path, hash), `author`, `verified`, `validity`, `invalid_reason`, `superseded_by`, `updated_at`, `revision`, và `body_bytes` (số byte UTF-8 chính xác của `body`);
+  - ngay sau dòng đóng ```` ``` ```` của block YAML là đúng `body_bytes` byte `body` nguyên văn, tiếp theo là `\n<!-- /fugue:entry -->`, nên `body` có chứa marker, heading, fence hay CRLF / không có newline cuối vẫn round-trip chính xác từng byte. Nếu sửa `body` bằng tay mà không cập nhật `body_bytes`, entry đó sẽ bị loại kèm lý do khi nhập thay vì bị đọc sai âm thầm.
 - Lịch sử không được xuất; máy đích giữ lịch sử của riêng nó.
-- File xuất cũng đi qua bộ quét secret; nếu thấy secret thì từ chối xuất và chỉ ra entry nào (đề phòng entry cũ ghi trước khi có kiểm tra).
+- File xuất cũng đi qua bộ quét secret; nếu thấy secret thì từ chối xuất bằng `memory.contains_secret` và chỉ ra entry `id` cùng loại finding, chỉ kèm `label` khi bản thân `label` không chứa secret (không lặp giá trị secret).
+- Giới hạn kích thước cho `ExportMemory` (response) và `PreviewImport` (request) là **32 MiB** (các RPC khác của `fugue.memory.v1` giữ 256 KiB). Bản xuất vượt 32 MiB bị từ chối với `memory.too_large`, còn file nhập vượt 32 MiB bị từ chối với `memory.import_invalid`, không cắt bớt.
 
 ## 9. Nhập và gộp
 
-`PreviewImport` đọc file, kiểm tra định dạng và từng entry theo §3 (secret, kích thước, ngôn ngữ), rồi so với memory của workspace đích theo `id`:
+`PreviewImport` đọc file, kiểm tra định dạng và từng entry theo §3 (secret, kích thước, ngôn ngữ, và sức chứa theo số entry còn hiệu lực trên máy đích; bỏ qua giới hạn tần suất theo phiên vì đây là thao tác của user), rồi so với memory của workspace đích theo `id`:
 
 | Trường hợp | Đề xuất trong diff |
 | --- | --- |
 | `id` chưa có | Thêm |
 | Có, nội dung (mọi field trừ `revision`, `updated_at`, `provenance`) giống hệt | Bỏ qua |
-| Có, khác nhau | **Xung đột**: hiện hai bản cạnh nhau; mặc định chọn bản có `updated_at` mới hơn, user đổi được cho từng entry, hoặc giữ cả hai (bản nhập thành entry mới với `id` mới và nhãn có hậu tố) |
+| Có, khác nhau | **Xung đột**: hiện hai bản cạnh nhau; mặc định chọn bản có `updated_at` mới hơn, user đổi được cho từng entry, hoặc giữ cả hai (bản nhập thành entry mới với `id` mới và nhãn gắn hậu tố `" (imported)"`, rồi `" (imported 2)"`, `" (imported 3)"`, … cắt bớt phần gốc nếu cần để giữ trong giới hạn 128 ký tự) |
 | Nhãn trùng với một entry còn hiệu lực khác `id` | Xung đột nhãn: user đổi tên một bên hoặc bỏ entry nhập |
 | Entry sai định dạng hay không qua kiểm tra §3 | Liệt kê là bị loại kèm lý do; phần còn lại vẫn nhập được |
 
+- Bản preview giữ trong bộ nhớ của host theo `preview_id`, tối đa **8** preview (cũ nhất bị loại khi đầy) và hết hạn sau **30 phút** (mất khi host khởi động lại). `ApplyImport` với `preview_id` không tồn tại hoặc đã hết hạn bị từ chối bằng `memory.import_stale`.
 - Bản được chọn thành một **revision mới** ở máy đích; bản cũ vẫn trong lịch sử. `author` và `verified` lấy theo file: user xác nhận diff có hiện cờ verified thì coi như đã duyệt (WM-03). `provenance` ghi file nhập và thời điểm.
 - Anchor giữ đường dẫn tương đối; root được ghép theo **tên root** của workspace đích. Root không có ở máy đích thì anchor đó tính là `stale`. Hash không chép lại; độ tươi tính lại ở máy đích.
-- `ApplyImport` chạy trong một transaction. Memory của workspace đổi sau khi preview (có revision khác với lúc preview) thì từ chối bằng `memory.import_stale` để user xem lại.
+- `ApplyImport` chạy trong một transaction và kiểm tra lại §3 bên trong transaction. Memory của workspace đổi sau khi preview (có revision khác với lúc preview hoặc tập entry còn hiệu lực thay đổi) thì từ chối bằng `memory.import_stale` để user xem lại.
 
 ## 10. Giao diện trong app
 
