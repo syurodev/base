@@ -117,10 +117,10 @@ Một file UTF-8, đọc được bằng mắt và nhập lại không mất th�
   - dòng mở `<!-- fugue:entry -->` và dòng đóng `<!-- /fugue:entry -->`, để `body` chứa heading hay code block nào cũng không làm vỡ ranh giới;
   - một heading `## <label>` cho người đọc;
   - một code block `yaml` chứa `id`, `kind`, `label`, `summary`, `keywords`, `anchors` (root, path, hash), `author`, `verified`, `validity`, `invalid_reason`, `superseded_by`, `updated_at`, `revision`, và `body_bytes` (số byte UTF-8 chính xác của `body`);
-  - ngay sau dòng đóng ```` ``` ```` của block YAML là đúng `body_bytes` byte `body` nguyên văn, tiếp theo là `\n<!-- /fugue:entry -->`, nên `body` có chứa marker, heading, fence hay CRLF / không có newline cuối vẫn round-trip chính xác từng byte.
+  - ngay sau dòng đóng ```` ``` ```` của block YAML là đúng `body_bytes` byte `body` nguyên văn, tiếp theo là `\n<!-- /fugue:entry -->`, nên `body` có chứa marker, heading, fence hay CRLF / không có newline cuối vẫn round-trip chính xác từng byte. Nếu sửa `body` bằng tay mà không cập nhật `body_bytes`, entry đó sẽ bị loại kèm lý do khi nhập thay vì bị đọc sai âm thầm.
 - Lịch sử không được xuất; máy đích giữ lịch sử của riêng nó.
-- File xuất cũng đi qua bộ quét secret; nếu thấy secret thì từ chối xuất bằng `memory.contains_secret` và chỉ ra entry id, label cùng loại finding (không lặp giá trị secret).
-- Giới hạn kích thước cho `ExportMemory` (response) và `PreviewImport` (request) là **32 MiB** (các RPC khác của `fugue.memory.v1` giữ 256 KiB). File vượt 32 MiB bị từ chối với `memory.import_invalid`, không cắt bớt.
+- File xuất cũng đi qua bộ quét secret; nếu thấy secret thì từ chối xuất bằng `memory.contains_secret` và chỉ ra entry `id` cùng loại finding, chỉ kèm `label` khi bản thân `label` không chứa secret (không lặp giá trị secret).
+- Giới hạn kích thước cho `ExportMemory` (response) và `PreviewImport` (request) là **32 MiB** (các RPC khác của `fugue.memory.v1` giữ 256 KiB). Bản xuất vượt 32 MiB bị từ chối với `memory.too_large`, còn file nhập vượt 32 MiB bị từ chối với `memory.import_invalid`, không cắt bớt.
 
 ## 9. Nhập và gộp
 
