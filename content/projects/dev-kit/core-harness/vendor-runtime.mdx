@@ -141,6 +141,7 @@ Event gốc đi qua **normalizer** của adapter thành item transcript ([transc
 | Slash command | `init.slash_commands` | Bảng của Fugue | `available_commands_update` |
 | Quota trực tiếp | `rate_limit_event` | `account/rateLimits/*` | Không |
 | Danh sách model | Không | Có | `session/new.models` |
+| Effort (`Capability.effort`, FUG-121) | Có (`--effort`) | Không (chỉ kiểm tra, chưa truyền vào CLI/protocol) | Có (`session/setConfigOption` `thought_level`) |
 
 ## 7. Mặc định và tuỳ chọn opt-in
 
