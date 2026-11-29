@@ -307,7 +307,7 @@ Form là mọi chỗ người dùng điền nhiều giá trị rồi gửi: thâ
 | Cơ bản | Icon, Button, IconButton, Tag, Spinner, Progress, Divider, Tooltip, Kbd | Kit v1 (Button: spike; Kbd: cùng Menu, F10.11b) |
 | Nhập liệu | TextField, TextArea, Checkbox, Switch, SegmentedControl, Select, Combobox | Kit v1 (TextField: spike) |
 | Lớp nổi | Menu, Popover, Dialog, Toast | Kit v1 (Menu: spike) |
-| Chứa và danh sách | Card, ListRow, TreeView, Tabs, SectionHeader, Banner, EmptyState, VirtualList | Kit v1 |
+| Chứa và danh sách | Card, ListRow, TreeView, Tabs, SectionHeader, Banner, EmptyState, VirtualList, FilterBar *(đề xuất, FUG-113)*, CompareView *(đề xuất, FUG-113)* | Kit v1 (+ đề xuất FUG-113 chờ duyệt) |
 | Bố cục | SplitPane, Panel, ScrollArea | Kit v1 (SplitPane: spike) |
 | Nền cho module | DataGrid, CodeEditor | Sau giai đoạn A, cùng module đầu tiên cần chúng |
 
@@ -523,7 +523,7 @@ ListRow cao `size.row.dense`, thụt lề 12 dp mỗi cấp, mũi tên mở gậ
 
 ### 6.23 SectionHeader
 
-Nhãn nhóm `type.small` màu `FgSubtle`, tùy chọn nút cuối (thêm, gập nhóm). Dùng trong sidebar ("Projects", "Recents") và trong panel. Gập nhóm: mũi tên xoay và nội dung gập theo Smooth.
+Nhãn nhóm `type.small` màu `FgSubtle`, tùy chọn badge số đếm (cùng pill `FillSoft` của `ListRow`) và nút cuối (thêm, gập nhóm). Dùng trong sidebar ("Projects", "Recents", workspace kèm số entry chưa verified) và trong panel. Gập nhóm: mũi tên xoay và nội dung gập theo Smooth.
 
 ### 6.24 Banner
 
@@ -576,6 +576,13 @@ Chủ dự án yêu cầu ngày 2026-11-16, làm cùng bàn phím của Menu (F1
 | Trạng thái | Không tương tác. Trong mục tắt thì theo dáng tắt của mục |
 | Chuyển động | Không có |
 | Không được | Ghép chuỗi phím tắt bằng tay ở bên gọi; tự đoán nền tảng; dùng làm nút |
+
+### 6.32 Thành phần đề xuất bổ sung (chờ chủ dự án duyệt — FUG-113)
+
+| Component | Mục đích | Props | Trạng thái |
+| --- | --- | --- | --- |
+| **FilterBar** *(đề xuất)* | Thanh lọc dùng chung cho danh sách: một ô tìm (`TextField` Search) + `N` bộ lọc `Select` + nút "Clear filters" xếp trong `FlowRow`, debounce từ khoá qua `Env.Now()` (không dùng timer) | `SearchPlaceholder`, `Filters[]` (`ID`, `Placeholder`, `Options`, `Selected`), `ClearLabel`, `Debounce`, `Disabled` | `rest`, `hover`, `focus`, `disabled`, pending debounce, có bộ lọc / không bộ lọc (nút Clear tắt khi trống) |
+| **CompareView** *(đề xuất)* | So sánh hai trạng thái cạnh nhau theo từng field (vd. "On this machine" / "In the file"), làm nổi bật các hàng thay đổi bằng nền tông cảnh báo + tag `"changed"`, chữ dài tự xuống dòng | `LeftTitle`, `RightTitle`, `Rows[]` (`Name`, `Left`, `Right`, `Changed`) | Hàng giống nhau (`FillSoft`), hàng khác nhau (`StatusTone(Warning).Fill` + Tag `"changed"`), giá trị rỗng hiện `"—"` |
 
 ## 7. Phím tắt chung
 
