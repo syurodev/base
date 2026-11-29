@@ -94,7 +94,7 @@ Một liên kết `linked` tới phiên hay đội cập nhật `last_at` mỗi 
 - **Thực thi best-effort**: bộ quan sát chạy bất đồng bộ sau khi item transcript đã commit (at-most-once, hàng đợi có giới hạn, tràn thì bỏ và đếm log theo mã lỗi + `session_id`); lỗi quan sát không bao giờ làm hỏng hay chậm lượt ghi transcript (lần `Refresh` sau sẽ quét bù).
 - **Việc `local`**: prefix của board trong workspace thuộc tập project đã biết, nên key `local` (như `PAY-7`) được nhận diện và gắn vào đúng việc `local` của workspace đó.
 - **Liên kết nhánh**: đọc `HEAD` trực tiếp (hỗ trợ cả `.git` directory và `.git` file trỏ `gitdir` của worktree, không gọi `git`); nhánh có key gắn cả `branch` (`<root_name>:<branch>`) và `session` với `source=branch`; liên kết tới đội đi qua TH-12 chứ không suy từ nhánh.
-- **Tạo việc theo mức tin cậy**: nguồn `linked` được tạo việc Jira mới theo đúng luật một site cấu hình của `LinkWorkItem` (không thì bỏ qua); nguồn `suggested` chỉ gắn vào việc đã có sẵn, không bao giờ tạo việc mới.
+- **Tạo việc theo mức tin cậy**: nguồn `linked` (`prompt`, `branch`) được tạo việc Jira mới theo đúng luật project đã biết và một site cấu hình của `LinkWorkItem` (không thì bỏ qua); `mcp_read` từ tool đã cấu hình chứng minh issue tồn tại nên được tạo việc Jira trên site cấu hình duy nhất mà không cần kiểm tra project đã biết (và bản chụp từ output chỉ ghi khi `key` trong output khớp chính xác với `key` ở input); nguồn `suggested` chỉ gắn vào việc đã có sẵn, không bao giờ tạo việc mới.
 
 ### 5.1 Nhận diện key
 
