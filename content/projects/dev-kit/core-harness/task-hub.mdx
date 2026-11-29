@@ -5,7 +5,7 @@ description: H-52 — một việc (task Jira hoặc việc riêng) gom các phi
 
 # Task hub
 
-Trạng thái: **v0.1 (2026-11-25), chủ dự án duyệt (base-doc PR #45)** (giai đoạn B theo [D-34](/dev-kit/core-harness/decisions-and-validation)). Các phương án bố cục đã được chủ dự án chọn trên bản nghiên cứu UX cùng ngày. Phần đọc Jira bằng OAuth chờ kết quả spike Fugue FUG-75 (§6.2).
+Trạng thái: **v0.2 (2026-11-29), chủ dự án duyệt (base-doc PR #67), Fugue FUG-116**: bảng `work_item_boards` và key cho việc `local` (§4), tách mã lỗi cấu hình (§7); nền **v0.1 (2026-11-25), chủ dự án duyệt (base-doc PR #45)** (giai đoạn B theo [D-34](/dev-kit/core-harness/decisions-and-validation)). Các phương án bố cục đã được chủ dự án chọn trên bản nghiên cứu UX cùng ngày. Phần đọc Jira bằng OAuth chờ kết quả spike Fugue FUG-75 (§6.2).
 
 ## 1. Phạm vi
 
@@ -68,6 +68,7 @@ Owner `internal/workitems`. Host API, bộ quan sát (§5) và bộ đọc (§6)
 | `work_item_links` | PK `link_id`; `item_id`; `target_kind` ∈ `session`, `team`, `branch`, `pr`; `target_ref`; `source` ∈ `prompt`, `mcp_read`, `branch`, `pr`, `mention`, `manual`, `team_proposal`, `team_task`; `state` ∈ `linked`, `suggested`, `dismissed`; `first_at`, `last_at` | UNIQUE (`item_id`, `target_kind`, `target_ref`). `dismissed` không bao giờ tự quay lại `linked` |
 | `work_item_steps` | PK `step_id`; `item_id`; `position`, `done`, `sealed` (nội dung) | Checklist của user; 0–100 mục, nội dung 1–300 ký tự |
 | `work_item_notes` | PK `item_id`; `revision`, `sealed` (markdown) | Tối đa 64 KiB |
+| `work_item_boards` | PK `workspace_id`; `key_prefix`, `next_number`, `revision` | Tạo khi workspace có việc `local` đầu tiên; `key_prefix` mặc định từ chữ cái đầu tên workspace (gấp dấu Latin sang chữ gốc như `đ/Đ` → `D`, viết hoa, tối đa 6; rơi về `WRK` nếu tên không có chữ cái Latin), ghi đè bởi `tasks.key_prefix` (`[A-Z][A-Z0-9]{0,5}`). Cấp `next_number` và ghi `board_key` đầy đủ trong một transaction; đổi prefix sau không viết lại key đã tạo |
 
 - Thua race (`revision` lệch) thì từ chối có kiểu, không ghi đè.
 - Không có xoá cứng việc `jira`; lưu trữ rồi khôi phục được. Việc `local` chỉ user xoá, có xác nhận.
@@ -133,7 +134,9 @@ match = "mcp__*atlassian*__getJiraIssue"
 key_input = "issueIdOrKey"
 ```
 
-Cấu hình sai (JQL rỗng sau khi trim, project sai mẫu, `match` rỗng) là lỗi validate có kiểu, không áp dụng nửa chừng.
+Cấu hình sai là lỗi validate có kiểu, không áp dụng nửa chừng, tách hai mã lỗi:
+- Lỗi cấu trúc TOML (khóa lạ, sai kiểu) giữ mã `workspace.config_invalid` từ strict decoder.
+- Lỗi ngữ nghĩa của `[workitems.jira]` (`mine_jql` rỗng sau trim, `project` không khớp `[A-Z][A-Z0-9_]{1,9}`, `match` hoặc `key_input` rỗng, `site` không phải bare host) trả `workitems.config_invalid`.
 
 ## 8. Desktop app
 
