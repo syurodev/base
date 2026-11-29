@@ -581,8 +581,8 @@ Chủ dự án yêu cầu ngày 2026-11-16, làm cùng bàn phím của Menu (F1
 
 | Component | Mục đích | Props | Trạng thái |
 | --- | --- | --- | --- |
-| **FilterBar** *(đề xuất)* | Thanh lọc dùng chung cho danh sách: một ô tìm (`TextField` Search) + `N` bộ lọc `Select` + nút "Clear filters" xếp trong `FlowRow`, debounce từ khoá qua `Env.Now()` (không dùng timer) | `SearchPlaceholder`, `Filters[]` (`ID`, `Placeholder`, `Options`, `Selected`), `ClearLabel`, `Debounce`, `Disabled` | `rest`, `hover`, `focus`, `disabled`, pending debounce, có bộ lọc / không bộ lọc (nút Clear tắt khi trống) |
-| **CompareView** *(đề xuất)* | So sánh hai trạng thái cạnh nhau theo từng field (vd. "On this machine" / "In the file"), làm nổi bật các hàng thay đổi bằng nền tông cảnh báo + tag `"changed"`, chữ dài tự xuống dòng | `LeftTitle`, `RightTitle`, `Rows[]` (`Name`, `Left`, `Right`, `Changed`) | Hàng giống nhau (`FillSoft`), hàng khác nhau (`StatusTone(Warning).Fill` + Tag `"changed"`), giá trị rỗng hiện `"—"` |
+| **FilterBar** *(đề xuất)* | Thanh lọc dùng chung cho danh sách: một hàng ngang gồm ô tìm (`TextField` Search) chiếm hết phần còn lại + một nút `Secondary` `SizeSM` `"Filters"` (khi có bộ lọc đang bật hiện `"Filters · N"`) mở `Popover` chứa các `Select` xếp dọc kèm nhãn và nút `"Clear filters"` ở cuối, chọn giá trị áp dụng ngay không đóng popover, debounce từ khoá qua `Env.Now()` (không dùng timer) | `SearchPlaceholder`, `Filters[]` (`ID`, `Placeholder`, `Options`, `Selected`), `ClearLabel`, `Debounce`, `Disabled` | `rest`, `hover`, `focus`, `disabled`, pending debounce, popover đóng/mở với đếm bộ lọc bật / nút Clear tắt khi trống |
+| **CompareView** *(đề xuất)* | So sánh hai trạng thái cạnh nhau theo từng field trên nền bề mặt của slot (không thẻ bọc ngoài, không thẻ cho từng field), ngăn cách các hàng bằng đường mảnh `Divider`, giữ nền tông cảnh báo + tag `"changed"` cho hàng thay đổi, chữ dài tự xuống dòng | `LeftTitle`, `RightTitle`, `Rows[]` (`Name`, `Left`, `Right`, `Changed`) | Hàng giống nhau (trực tiếp trên bề mặt slot + `Divider`), hàng khác nhau (`StatusTone(Warning).Fill` + Tag `"changed"`), giá trị rỗng hiện `"—"` |
 
 ## 7. Phím tắt chung
 
