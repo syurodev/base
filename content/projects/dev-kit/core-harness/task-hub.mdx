@@ -68,7 +68,7 @@ Owner `internal/workitems`. Host API, bộ quan sát (§5) và bộ đọc (§6)
 | `work_item_links` | PK `link_id`; `item_id`; `target_kind` ∈ `session`, `team`, `branch`, `pr`; `target_ref`; `source` ∈ `prompt`, `mcp_read`, `branch`, `pr`, `mention`, `manual`, `team_proposal`, `team_task`; `state` ∈ `linked`, `suggested`, `dismissed`; `first_at`, `last_at` | UNIQUE (`item_id`, `target_kind`, `target_ref`). `dismissed` không bao giờ tự quay lại `linked` |
 | `work_item_steps` | PK `step_id`; `item_id`; `position`, `done`, `sealed` (nội dung) | Checklist của user; 0–100 mục, nội dung 1–300 ký tự |
 | `work_item_notes` | PK `item_id`; `revision`, `sealed` (markdown) | Tối đa 64 KiB |
-| `work_item_boards` | PK `workspace_id`; `key_prefix`, `next_number`, `revision` | Tạo khi workspace có việc `local` đầu tiên; `key_prefix` mặc định từ chữ cái đầu tên workspace (tối đa 6, viết hoa), ghi đè bởi `tasks.key_prefix` (`[A-Z][A-Z0-9]{0,5}`). Cấp `next_number` và ghi `board_key` đầy đủ trong một transaction; đổi prefix sau không viết lại key đã tạo |
+| `work_item_boards` | PK `workspace_id`; `key_prefix`, `next_number`, `revision` | Tạo khi workspace có việc `local` đầu tiên; `key_prefix` mặc định từ chữ cái đầu tên workspace (gấp dấu Latin sang chữ gốc như `đ/Đ` → `D`, viết hoa, tối đa 6; rơi về `WRK` nếu tên không có chữ cái Latin), ghi đè bởi `tasks.key_prefix` (`[A-Z][A-Z0-9]{0,5}`). Cấp `next_number` và ghi `board_key` đầy đủ trong một transaction; đổi prefix sau không viết lại key đã tạo |
 
 - Thua race (`revision` lệch) thì từ chối có kiểu, không ghi đè.
 - Không có xoá cứng việc `jira`; lưu trữ rồi khôi phục được. Việc `local` chỉ user xoá, có xác nhận.
