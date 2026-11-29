@@ -5,7 +5,7 @@ description: H-52 — một việc (task Jira hoặc việc riêng) gom các phi
 
 # Task hub
 
-Trạng thái: **v0.3 (2026-11-29), chủ dự án duyệt (base-doc PR #68), Fugue FUG-117**: bảng `work_item_events`, luật phân giải của `LinkWorkItem`, lỗi giữa chừng của `SetWorkItemRoots`, event của topic `workitems` luôn chỉ mang metadata (§4, §9): chi tiết phân giải `LinkWorkItem`, luật lỗi nửa chừng của `SetWorkItemRoots`, bảng `work_item_events` và topic `workitems` luôn chỉ mang metadata (§4, §9); **v0.2 (2026-11-29), chủ dự án duyệt (base-doc PR #67), Fugue FUG-116**: bảng `work_item_boards` và key cho việc `local` (§4), tách mã lỗi cấu hình (§7); nền **v0.1 (2026-11-25), chủ dự án duyệt (base-doc PR #45)** (giai đoạn B theo [D-34](/dev-kit/core-harness/decisions-and-validation)). Các phương án bố cục đã được chủ dự án chọn trên bản nghiên cứu UX cùng ngày. Phần đọc Jira bằng OAuth chờ kết quả spike Fugue FUG-75 (§6.2).
+Trạng thái: **v0.4 (2026-11-29), chủ dự án duyệt (base-doc PR #69), Fugue FUG-77**: bộ quan sát hoạt động (at-most-once), key local, nhánh đọc từ `HEAD`, nguồn `linked` được tạo việc còn `suggested` thì không, `mcp_read` không cần project đã biết, dạng output của snapshot transcript và `session_plans` (§5, §6.1, §9): làm rõ bộ quan sát best-effort, nhận diện key `local`, liên kết nhánh, tạo việc cho nguồn `linked`/`suggested` (§5), khuôn output và ánh xạ `statusCategory` của bản chụp transcript (§6.1), trường `session_plans` trên `GetWorkItem` (§9); **v0.3 (2026-11-29), chủ dự án duyệt (base-doc PR #68), Fugue FUG-117**: bảng `work_item_events`, luật phân giải của `LinkWorkItem`, lỗi giữa chừng của `SetWorkItemRoots`, event của topic `workitems` luôn chỉ mang metadata (§4, §9); **v0.2 (2026-11-29), chủ dự án duyệt (base-doc PR #67), Fugue FUG-116**: bảng `work_item_boards` và key cho việc `local` (§4), tách mã lỗi cấu hình (§7); nền **v0.1 (2026-11-25), chủ dự án duyệt (base-doc PR #45)** (giai đoạn B theo [D-34](/dev-kit/core-harness/decisions-and-validation)). Các phương án bố cục đã được chủ dự án chọn trên bản nghiên cứu UX cùng ngày. Phần đọc Jira bằng OAuth chờ kết quả spike Fugue FUG-75 (§6.2).
 
 ## 1. Phạm vi
 
@@ -91,6 +91,11 @@ Bộ quan sát đọc event đã có, không thêm việc cho agent.
 
 Một liên kết `linked` tới phiên hay đội cập nhật `last_at` mỗi lần nguồn khớp lại, dùng để xếp "chạm gần nhất".
 
+- **Thực thi best-effort**: bộ quan sát chạy bất đồng bộ sau khi item transcript đã commit (at-most-once, hàng đợi có giới hạn, tràn thì bỏ và đếm log theo mã lỗi + `session_id`); lỗi quan sát không bao giờ làm hỏng hay chậm lượt ghi transcript (lần `Refresh` sau sẽ quét bù).
+- **Việc `local`**: prefix của board trong workspace thuộc tập project đã biết, nên key `local` (như `PAY-7`) được nhận diện và gắn vào đúng việc `local` của workspace đó.
+- **Liên kết nhánh**: đọc `HEAD` trực tiếp (hỗ trợ cả `.git` directory và `.git` file trỏ `gitdir` của worktree, không gọi `git`); nhánh có key gắn cả `branch` (`<root_name>:<branch>`) và `session` với `source=branch`; liên kết tới đội đi qua TH-12 chứ không suy từ nhánh.
+- **Tạo việc theo mức tin cậy**: nguồn `linked` (`prompt`, `branch`) được tạo việc Jira mới theo đúng luật project đã biết và một site cấu hình của `LinkWorkItem` (không thì bỏ qua); `mcp_read` từ tool đã cấu hình chứng minh issue tồn tại nên được tạo việc Jira trên site cấu hình duy nhất mà không cần kiểm tra project đã biết (và bản chụp từ output chỉ ghi khi `key` trong output khớp chính xác với `key` ở input); nguồn `suggested` chỉ gắn vào việc đã có sẵn, không bao giờ tạo việc mới.
+
 ### 5.1 Nhận diện key
 
 - Mẫu `[A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6}` **chỉ khớp khi prefix nằm trong danh sách project đã biết**: project trong cấu hình (§7), project của các việc đã có, và project trả về từ Jira khi đã kết nối. Nhờ vậy `UTF-8`, `SHA-256`, `ISO-8601` không bao giờ thành việc.
@@ -101,7 +106,7 @@ Một liên kết `linked` tới phiên hay đội cập nhật `last_at` mỗi 
 
 ### 6.1 Transcript (luôn có)
 
-Kết quả của lệnh đọc issue qua MCP nằm sẵn trong transcript. Bộ trích xuất đọc tiêu đề, trạng thái và người được giao theo bảng field của từng tool đã cấu hình (§7) và ghi bản chụp `source=transcript` kèm giờ của item. App ghi rõ "theo lần agent đọc lúc …". Output không đúng dạng thì bỏ qua, không lỗi.
+Kết quả của lệnh đọc issue qua MCP nằm sẵn trong transcript. Bộ trích xuất đọc tiêu đề (`fields.summary`), trạng thái (`fields.status.name`), nhóm trạng thái (`fields.status.statusCategory.key`: `new` → `todo`, `indeterminate` → `in_progress`, `done` → `done`), người được giao (`fields.assignee.displayName`) và các field cấu hình (tra theo tên hiển thị trong bảng `names` nếu có, thiếu thì bỏ qua), chấp nhận cả JSON thuần lẫn khối MCP text content chứa một JSON object, và ghi bản chụp `source=transcript` kèm giờ của item. App ghi rõ "theo lần agent đọc lúc …". Output không đúng dạng hoặc thiếu field bắt buộc thì bỏ qua, chỉ tăng bộ đếm, không lỗi.
 
 ### 6.2 Jira qua OAuth (chờ FUG-75)
 
@@ -189,7 +194,7 @@ Service `fugue.workitems.v1` (`WorkItemService`), chỉ cho principal `local`.
 | RPC | Ghi chú |
 | --- | --- |
 | `ListWorkItems` | View, filter, cách nhóm, cursor; tối đa 200 mỗi trang |
-| `GetWorkItem` | Chi tiết, liên kết, checklist, note, root, bản chụp |
+| `GetWorkItem` | Chi tiết, liên kết, checklist, note, root, bản chụp, `session_plans` (item `plan` mới nhất của từng phiên đã `linked`, đọc từ transcript store; rỗng khi vault khoá) |
 | `CreateLocalWorkItem` | `command_id`, workspace, tiêu đề |
 | `LinkWorkItem` / `DismissLink` | Gắn theo key, URL hoặc id; gỡ thành `dismissed` |
 | `SetWorkItemRoots` | Danh sách root; root chưa có trong workspace đi qua thêm root của workspace §4.1 trước, rồi mới ghi |
