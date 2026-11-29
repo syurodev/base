@@ -210,6 +210,7 @@ Event domain (append-only, sequence theo phiên, projection trong cùng transact
   - (a) Server user-scope trong `~/.claude.json` nạp cạnh `fugue`: cả hai `connected`, tool `mcp__fug119probe__probe_user_scope` nằm cạnh `mcp__fugue__*`.
   - (b) Server MCP của plugin nạp được: `plugin:plugin:fug119plugin [connected]`, tool `mcp__plugin_plugin_fug119plugin__*` (đo qua `--plugin-dir` vì adapter không truyền cờ plugin; plugin đã cài trong `~/.claude/plugins` nạp theo mặc định của vendor).
   - (c) `-p` với server `.mcp.json` của project **chưa được duyệt**: server vẫn được khởi động và `connected`, không hỏi ai, và `~/.claude.json` cũng không ghi trạng thái duyệt nào cho project.
+    **Rủi ro đã được chủ dự án chấp nhận (2026-11-29):** tạo phiên Claude trong một workspace sẽ chạy lệnh của các MCP server khai trong `.mcp.json` của repo mà không hỏi. Mức tin cậy bằng việc user tự chạy `claude -p` trong repo đó; chỉ thêm workspace cho repo mình tin. Muốn chặn thì dùng hồ sơ cô lập ở §7 khi nó được làm.
   - (d) Server của user cũng tên `fugue` (config thử, đã xoá): chỉ một server `fugue` kết nối và tool là của `--mcp-config` — **bridge thắng tên**, server của user bị bỏ âm thầm, bridge không bị thay thế.
   - Ghi nhận thêm: connector claude.ai (Claude Docs, Linear, Context7 `connected`; Figma, Notion `needs-auth`) chỉ hiện trong init frame khi kịp kết nối, không ổn định giữa các lần chạy; tool connector có dạng `mcp__claude_ai_<Server>__<tool>`.
 - **Giới hạn đã biết của v0.8, ghi lại chứ không sửa trong FUG-119:**
