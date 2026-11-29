@@ -96,7 +96,7 @@ Topic `appstate` (bền) phát `window_put`, `window_deleted` và `preferences_p
 
 - `layout` và `preferences` là **JSON có version** do app định nghĩa: `{"schema_version": <số nguyên dương>, ...}`. Host không diễn giải nội dung slot. Host chỉ kiểm JSON hợp lệ, `schema_version` hợp lệ và kích thước: `layout` tối đa 64 KiB, `preferences` tối đa 16 KiB.
 - Lý do: bố cục còn đổi nhiều qua F10.20 và F10.21; để ngoài proto thì mỗi lần đổi bố cục không phải sửa contract. Slot trỏ tới đối tượng không còn tồn tại thì app tự hiện EmptyState (desktop app, "Lưu bố cục"), nên host không cần kiểm tham chiếu.
-- Slot chỉ chứa **loại và ID** của đối tượng: `session`, `team`, `agent`, `diff`, `inbox`, `accounts`, `secrets`, `module` (ID module không diễn giải; hợp đồng module viết trước item module đầu tiên). Không chứa nội dung transcript, tiêu đề, payload hay secret.
+- Slot chỉ chứa **loại và ID** của đối tượng: `session`, `team`, `agent`, `diff`, `inbox`, `accounts`, `secrets`, `memory` (ID là `workspace_id`), `module` (ID module không diễn giải; hợp đồng module viết trước item module đầu tiên). Không chứa nội dung transcript, tiêu đề, payload hay secret.
 - Bố cục được lưu **không qua vault**, vì app phải dựng cửa sổ (và màn hình mở vault bên trong nó) trước khi vault mở. Đây là lý do luật trên là MUST.
 - `window_id` là UUID do app sinh khi cửa sổ mở lần đầu.
 - App gặp `schema_version` cao hơn bản nó hiểu thì dùng bố cục mặc định và **không ghi đè** bản đã lưu cho tới khi user tự đổi bố cục. Gặp bản thấp hơn thì app tự chuyển đổi rồi ghi lại.
