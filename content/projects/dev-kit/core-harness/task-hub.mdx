@@ -5,7 +5,7 @@ description: H-52 — một việc (task Jira hoặc việc riêng) gom các phi
 
 # Task hub
 
-Trạng thái: **v0.2 (2026-11-29), chủ dự án duyệt (base-doc PR #67), Fugue FUG-116**: bảng `work_item_boards` và key cho việc `local` (§4), tách mã lỗi cấu hình (§7); nền **v0.1 (2026-11-25), chủ dự án duyệt (base-doc PR #45)** (giai đoạn B theo [D-34](/dev-kit/core-harness/decisions-and-validation)). Các phương án bố cục đã được chủ dự án chọn trên bản nghiên cứu UX cùng ngày. Phần đọc Jira bằng OAuth chờ kết quả spike Fugue FUG-75 (§6.2).
+Trạng thái: **v0.3 (2026-11-29), proposed, pending owner approval (Fugue FUG-117)**: chi tiết phân giải `LinkWorkItem`, luật lỗi nửa chừng của `SetWorkItemRoots`, bảng `work_item_events` và topic `workitems` luôn chỉ mang metadata (§4, §9); **v0.2 (2026-11-29), chủ dự án duyệt (base-doc PR #67), Fugue FUG-116**: bảng `work_item_boards` và key cho việc `local` (§4), tách mã lỗi cấu hình (§7); nền **v0.1 (2026-11-25), chủ dự án duyệt (base-doc PR #45)** (giai đoạn B theo [D-34](/dev-kit/core-harness/decisions-and-validation)). Các phương án bố cục đã được chủ dự án chọn trên bản nghiên cứu UX cùng ngày. Phần đọc Jira bằng OAuth chờ kết quả spike Fugue FUG-75 (§6.2).
 
 ## 1. Phạm vi
 
@@ -69,6 +69,7 @@ Owner `internal/workitems`. Host API, bộ quan sát (§5) và bộ đọc (§6)
 | `work_item_steps` | PK `step_id`; `item_id`; `position`, `done`, `sealed` (nội dung) | Checklist của user; 0–100 mục, nội dung 1–300 ký tự |
 | `work_item_notes` | PK `item_id`; `revision`, `sealed` (markdown) | Tối đa 64 KiB |
 | `work_item_boards` | PK `workspace_id`; `key_prefix`, `next_number`, `revision` | Tạo khi workspace có việc `local` đầu tiên; `key_prefix` mặc định từ chữ cái đầu tên workspace (gấp dấu Latin sang chữ gốc như `đ/Đ` → `D`, viết hoa, tối đa 6; rơi về `WRK` nếu tên không có chữ cái Latin), ghi đè bởi `tasks.key_prefix` (`[A-Z][A-Z0-9]{0,5}`). Cấp `next_number` và ghi `board_key` đầy đủ trong một transaction; đổi prefix sau không viết lại key đã tạo |
+| `work_item_events` | PK `seq`; `item_id`, `workspace_id`, `kind`, `at` | Journal thay đổi chỉ mang metadata cho topic bền `workitems` (không bao giờ lưu nội dung seal); ghi cùng transaction với mọi mutation của owner; giữ tối đa 4096 dòng gần nhất |
 
 - Thua race (`revision` lệch) thì từ chối có kiểu, không ghi đè.
 - Không có xoá cứng việc `jira`; lưu trữ rồi khôi phục được. Việc `local` chỉ user xoá, có xác nhận.
@@ -197,7 +198,11 @@ Service `fugue.workitems.v1` (`WorkItemService`), chỉ cho principal `local`.
 | `RefreshWorkItems` | Yêu cầu đọc lại Jira và GitHub theo §6.2, §6.3 |
 | `ConnectJira` | Bắt đầu luồng OAuth; trả URL để app mở trình duyệt |
 
-- Topic `workitems` phát thay đổi của list (bền, snapshot 200 việc gần nhất). Vault khoá thì event chỉ mang metadata, giống transcript.
+- Topic `workitems` phát thay đổi của list (bền, snapshot 200 việc gần nhất). Snapshot chỉ kèm tiêu đề khi vault đang mở. Event trên topic **luôn chỉ mang metadata** (`seq`, `item_id`, `workspace_id`, `kind`, `at`), kể cả khi vault đang mở; client nhận event thì đọc lại chi tiết qua `GetWorkItem`.
+- **Phân giải `LinkWorkItem`**: tham chiếu là một trong `item_id`, `key`, hoặc `url` browse Jira; mọi liên kết qua RPC đều mang `source=manual`.
+  - Theo `url`: lấy `site` và `key` từ URL; `site` phải nằm trong `[workitems.jira].sites`, không thì trả `workitems.invalid_key`.
+  - Theo `key`: nếu khớp `board_key` của việc `local` thì dùng việc đó; ngược lại áp dụng luật project đã biết ở §5.1. Nếu đã có việc Jira khớp `key` trên một site thì dùng nó; khớp trên hai site trở lên thì trả `workitems.invalid_key` (mơ hồ). Nếu chưa có việc Jira thì chỉ tạo mới khi có đúng một site cấu hình; 0 hoặc nhiều site thì trả `workitems.invalid_key` yêu cầu gửi URL.
+- **Lỗi nửa chừng của `SetWorkItemRoots`**: kiểm tra toàn bộ danh sách trước khi ghi (tên duy nhất; root thiếu trong workspace phải có đường dẫn tuyệt đối; thiếu đường dẫn trả `workitems.root_not_in_workspace`). Sau đó thêm lần lượt các root thiếu qua [workspace §4.1](/dev-kit/core-harness/workspace). Nếu một lần thêm thất bại nửa chừng, các root đã thêm trước đó vẫn giữ trong workspace, root của việc không đổi, và lỗi nêu tên root thất bại.
 - Mã lỗi công khai mới: `workitems.not_found`, `workitems.revision_conflict`, `workitems.invalid_key`, `workitems.root_not_in_workspace`, `workitems.jira_not_connected`, `workitems.config_invalid`.
 
 ## 10. Bảo mật
