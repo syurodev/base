@@ -5,7 +5,7 @@ description: H-52 — một việc (task Jira hoặc việc riêng) gom các phi
 
 # Task hub
 
-Trạng thái: **v0.4 (2026-11-29), chủ dự án duyệt (base-doc PR #69), Fugue FUG-77**: bộ quan sát hoạt động (at-most-once), key local, nhánh đọc từ `HEAD`, nguồn `linked` được tạo việc còn `suggested` thì không, `mcp_read` không cần project đã biết, dạng output của snapshot transcript và `session_plans` (§5, §6.1, §9): làm rõ bộ quan sát best-effort, nhận diện key `local`, liên kết nhánh, tạo việc cho nguồn `linked`/`suggested` (§5), khuôn output và ánh xạ `statusCategory` của bản chụp transcript (§6.1), trường `session_plans` trên `GetWorkItem` (§9); **v0.3 (2026-11-29), chủ dự án duyệt (base-doc PR #68), Fugue FUG-117**: bảng `work_item_events`, luật phân giải của `LinkWorkItem`, lỗi giữa chừng của `SetWorkItemRoots`, event của topic `workitems` luôn chỉ mang metadata (§4, §9); **v0.2 (2026-11-29), chủ dự án duyệt (base-doc PR #67), Fugue FUG-116**: bảng `work_item_boards` và key cho việc `local` (§4), tách mã lỗi cấu hình (§7); nền **v0.1 (2026-11-25), chủ dự án duyệt (base-doc PR #45)** (giai đoạn B theo [D-34](/dev-kit/core-harness/decisions-and-validation)). Các phương án bố cục đã được chủ dự án chọn trên bản nghiên cứu UX cùng ngày. Phần đọc Jira bằng OAuth chờ kết quả spike Fugue FUG-75 (§6.2).
+Trạng thái: **v0.5 (2026-11-29), proposed, pending owner approval (Fugue FUG-78)**: bộ đọc PR và CI qua `gh` của user, bộ nhớ đệm PR trong host, `RefreshWorkItems`, trạng thái bộ đọc và quy tắc an toàn tham số (§6.3, §9); **v0.4 (2026-11-29), chủ dự án duyệt (base-doc PR #69), Fugue FUG-77**: bộ quan sát hoạt động (at-most-once), key local, nhánh đọc từ `HEAD`, nguồn `linked` được tạo việc còn `suggested` thì không, `mcp_read` không cần project đã biết, dạng output của snapshot transcript và `session_plans` (§5, §6.1, §9): làm rõ bộ quan sát best-effort, nhận diện key `local`, liên kết nhánh, tạo việc cho nguồn `linked`/`suggested` (§5), khuôn output và ánh xạ `statusCategory` của bản chụp transcript (§6.1), trường `session_plans` trên `GetWorkItem` (§9); **v0.3 (2026-11-29), chủ dự án duyệt (base-doc PR #68), Fugue FUG-117**: bảng `work_item_events`, luật phân giải của `LinkWorkItem`, lỗi giữa chừng của `SetWorkItemRoots`, event của topic `workitems` luôn chỉ mang metadata (§4, §9); **v0.2 (2026-11-29), chủ dự án duyệt (base-doc PR #67), Fugue FUG-116**: bảng `work_item_boards` và key cho việc `local` (§4), tách mã lỗi cấu hình (§7); nền **v0.1 (2026-11-25), chủ dự án duyệt (base-doc PR #45)** (giai đoạn B theo [D-34](/dev-kit/core-harness/decisions-and-validation)). Các phương án bố cục đã được chủ dự án chọn trên bản nghiên cứu UX cùng ngày. Phần đọc Jira bằng OAuth chờ kết quả spike Fugue FUG-75 (§6.2).
 
 ## 1. Phạm vi
 
@@ -117,9 +117,16 @@ Kết quả của lệnh đọc issue qua MCP nằm sẵn trong transcript. Bộ
 
 ### 6.3 GitHub qua `gh`
 
-- Host gọi `gh` của user (đã đăng nhập) để tìm PR theo nhánh hoặc theo key trong tiêu đề, kèm trạng thái, kết quả CI gộp và tình trạng review.
-- Không có `gh` hoặc chưa đăng nhập thì cột PR trống và chi tiết việc chỉ cách đăng nhập. Không có token nào được Fugue lưu.
-- Làm mới như §6.2. Module Git và PR (H-55) sau này dùng chung bộ đọc này.
+- Host dò đường dẫn tuyệt đối của `gh` một lần lúc khởi động bằng `exec.LookPath` trên `PATH` (không lỗi nếu thiếu; chuyển trạng thái sang `gh_missing`). Mỗi lần gọi chạy trực tiếp theo `argv` (không qua shell), timeout 10 giây, tối đa 2 tiến trình song song, `cwd` là đường dẫn root, và env giữ tập biến đã lọc giống vendor probe (`HOME`, `PATH`, ...). Không có token nào được Fugue lưu.
+- **Chọn repo theo root**: với một việc, host chạy `gh` trong từng root mà việc cần (`work_item_roots`); nếu việc chưa khai báo root nào thì chạy trên mọi root của workspace. `gh` tự suy repo từ git remote của root; root không phải repo GitHub được bỏ qua âm thầm.
+- **Truy vấn và gộp CI**: kiểm tra trạng thái đăng nhập bằng `gh auth status` (exit khác 0 → `gh_logged_out`). Truy vấn PR bằng `gh pr list --state=all --head=<branch> --json=...` (cho nhánh liên kết và nhánh `HEAD` hiện tại khớp key) và `gh pr list --state=all --search=<KEY> in:title --json=...`. Kết quả CI gộp (`combined_ci`): `failure` nếu có check thất bại/timeout/lỗi, `pending` nếu có check đang chạy, `success` nếu mọi check đạt, `none` nếu không có check nào. PR tìm thấy đi qua hook bộ quan sát §5 để gắn liên kết `source=pr`, `target_ref="<owner>/<repo>#<number>"` (liên kết `dismissed` vẫn giữ `dismissed`).
+- **An toàn tham số**: kiểm tra trước khi gọi `exec` — key phải hợp lệ theo `ValidateJiraKey` hoặc key board `local`; tên nhánh phải qua kiểm tra ref git (không bắt đầu bằng `-`, không chứa `..`, không khoảng trắng, không ký tự điều khiển); mọi cờ đều truyền dạng `--flag=value`.
+- **Bộ nhớ đệm và làm mới**: trạng thái PR nằm trong bộ nhớ đệm in-memory của host theo `item_id` kèm `fetched_at` (không thêm bảng SQLite; khởi động lại host sẽ trống cho tới lần `RefreshWorkItems` kế tiếp). `RefreshWorkItems` điều tiết tối đa một lần mỗi 60 giây cho mỗi việc, chạy bất đồng bộ theo lô và phát event chỉ mang metadata `work_item_pr_updated` lên topic `workitems`. Khi vault khoá, tiêu đề PR bị lược khỏi mọi phản hồi và không xuất hiện trong event.
+- **Trạng thái bộ đọc và lỗi**:
+  - `ok`: `gh` sẵn sàng và đã đăng nhập;
+  - `gh_missing` / `gh_logged_out`: danh sách PR trống kèm `pr_reader_hint` chỉ dẫn cài đặt hoặc chạy `gh auth login`, không bao giờ trả lỗi RPC;
+  - timeout hoặc JSON sai khuôn ở một root: bỏ qua root đó, tăng bộ đếm và ghi log chỉ gồm mã lỗi và số đếm (không ghi tiêu đề PR, tên nhánh hay output thô).
+- Module Git và PR (H-55) sau này dùng chung bộ đọc này.
 
 ## 7. Cấu hình
 
@@ -193,14 +200,14 @@ Service `fugue.workitems.v1` (`WorkItemService`), chỉ cho principal `local`.
 
 | RPC | Ghi chú |
 | --- | --- |
-| `ListWorkItems` | View, filter, cách nhóm, cursor; tối đa 200 mỗi trang |
-| `GetWorkItem` | Chi tiết, liên kết, checklist, note, root, bản chụp, `session_plans` (item `plan` mới nhất của từng phiên đã `linked`, đọc từ transcript store; rỗng khi vault khoá) |
+| `ListWorkItems` | View, filter, cách nhóm, cursor; tối đa 200 mỗi trang; trả thêm `pull_requests` trên từng tóm tắt (ẩn `title` khi vault khoá), `pr_reader_state` (`ok`, `gh_missing`, `gh_logged_out`) và `pr_reader_hint` |
+| `GetWorkItem` | Chi tiết, liên kết, checklist, note, root, bản chụp, `session_plans` (item `plan` mới nhất của từng phiên đã `linked`, đọc từ transcript store; rỗng khi vault khoá), `pull_requests` (`repo`, `number`, `url`, `title` chỉ khi vault mở, `state`, `draft`, `review_decision`, `combined_ci`, `updated_at`), `pr_reader_state` và `pr_reader_hint` |
 | `CreateLocalWorkItem` | `command_id`, workspace, tiêu đề |
 | `LinkWorkItem` / `DismissLink` | Gắn theo key, URL hoặc id; gỡ thành `dismissed` |
 | `SetWorkItemRoots` | Danh sách root; root chưa có trong workspace đi qua thêm root của workspace §4.1 trước, rồi mới ghi |
 | `UpdateSteps`, `UpdateNote`, `SetLocalStatus` | Kèm `expected_revision` |
 | `ArchiveWorkItem` / `RestoreWorkItem` | |
-| `RefreshWorkItems` | Yêu cầu đọc lại Jira và GitHub theo §6.2, §6.3 |
+| `RefreshWorkItems` | Nhận `item_ids` (tối đa 200); trả về ngay (fire-and-return) gồm `scheduled`, `skipped_fresh` (điều tiết 60 giây/việc), `pr_reader_state` và `pr_reader_hint`; kết quả phát `work_item_pr_updated` lên topic `workitems` |
 | `ConnectJira` | Bắt đầu luồng OAuth; trả URL để app mở trình duyệt |
 
 - Topic `workitems` phát thay đổi của list (bền, snapshot 200 việc gần nhất). Snapshot chỉ kèm tiêu đề khi vault đang mở. Event trên topic **luôn chỉ mang metadata** (`seq`, `item_id`, `workspace_id`, `kind`, `at`), kể cả khi vault đang mở; client nhận event thì đọc lại chi tiết qua `GetWorkItem`.
