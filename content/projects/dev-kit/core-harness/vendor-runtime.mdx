@@ -182,18 +182,18 @@ Chi phí của mặc định: phiên kéo theo plugin của user làm tăng toke
 
 **Tệp đính kèm.** Mô hình: `Attachment { name, media_type, data }` đi kèm `SendRequest` và `SteerRequest` (và với prompt đầu của nháp thì đi kèm `Send` ngay sau `StartSession`, vì `StartSession` không mang prompt).
 
-- **Loại nhận:** ảnh (`image/png`, `image/jpeg`, `image/gif`, `image/webp`), PDF (`application/pdf`) và văn bản UTF-8 (`text/*`). Loại khác bị từ chối với lý do rõ.
+- **Loại nhận:** ảnh (`image/png`, `image/jpeg`, `image/gif`, `image/webp`), PDF (`application/pdf`) và văn bản UTF-8 (`text/*`, tối đa 512 KiB mỗi tệp vì host dán vào prompt). Loại khác bị từ chối với `invalid_argument`.
 - **Giới hạn:** 20 MB mỗi tệp và tối đa 10 tệp mỗi lần gửi (**câu hỏi mở cho chủ dự án**: giữ 20 MB hay đổi). Host kiểm tra trong Go; UI kiểm tra trước chỉ để báo sớm.
-- **Lưu trữ:** host ghi tệp vào thư mục dữ liệu, dưới `attachments/<session_id>/<attachment_id>`, quyền `0600`, tên tệp gốc không bao giờ dùng làm đường dẫn; dọn cùng phiên khi phiên bị xoá. Nội dung không vào log, lỗi hay metadata audit.
+- **Lưu trữ (đề xuất, chưa làm; câu hỏi mở cho chủ dự án):** host ghi tệp vào thư mục dữ liệu, dưới `attachments/<session_id>/<attachment_id>`, quyền `0600`, tên tệp gốc không bao giờ dùng làm đường dẫn; dọn cùng phiên khi phiên bị xoá. Bản đầu của FUG-121 chỉ giữ byte trong bộ nhớ trong lúc gửi, vì đường dẫn trong thư mục dữ liệu cần một ADR; Codex vì thế nhận ảnh qua data URL trong phần tử `image`, không qua `localImage`. Nội dung không vào log, lỗi hay metadata audit.
 - **Vendor nhận gì (probe báo qua `Capability.image_input` và `Capability.file_input`):**
 
 | Vendor | Ảnh | PDF | Văn bản |
 | --- | --- | --- | --- |
 | Claude | khối `image` base64 trong `user` message | khối `document` base64 | host chèn khối dữ liệu |
-| Codex | phần tử `localImage` trỏ tệp trong thư mục dữ liệu | không nhận (`file_input=false`) | host chèn khối dữ liệu |
+| Codex | phần tử `image` với data URL | không nhận (`file_input=false`) | host chèn khối dữ liệu |
 | Antigravity | khối `image` của ACP, khi `promptCapabilities.image` | khối `resource` nhúng, khi `promptCapabilities.embeddedContext` | host chèn khối dữ liệu |
 
-- **Từ chối:** tệp vendor không nhận (ví dụ PDF cho Codex) bị host từ chối với `vendor.attachment_unsupported` trước khi gửi gì cho vendor; UI chặn gửi từ trước dựa trên probe và hiện lý do.
+- **Từ chối:** tệp vendor không nhận (ví dụ PDF cho Codex) bị host từ chối với `vendor.unsupported` trước khi gửi gì cho vendor (adapter tự kiểm bằng `Capability` của chính nó); UI chặn gửi từ trước dựa trên probe và hiện lý do.
 - **Không tin cậy:** nội dung tệp (kể cả văn bản host chèn) là dữ liệu, không phải chỉ thị; khối chèn có tiêu đề và đường bao cố định, và không đi qua đường quyền (VR-05) nên không thể tự cấp quyền.
 
 ## 10. State, event và lưu trữ
