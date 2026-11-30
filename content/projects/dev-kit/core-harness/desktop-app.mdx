@@ -368,10 +368,11 @@ codex   [Tạm dừng · 1h35m]                     ⋯
   | `Needs sign-in` (nguy hiểm) | CLI báo `logged_out` hoặc một lượt thất bại vì lỗi xác thực (`state = needs_login`) | Giữ nút Sign in và luồng login hiện có |
   | `Paused · <còn lại>` (cảnh báo) | Hết hạn mức hoặc đang chờ cooldown | Paused nghĩa là đã đăng nhập nên không có chip thứ hai |
   | `Checking…` (trung tính, có spinner) | Lần kiểm tra đầu đang chạy và chưa có kết quả trước đó | Khi kiểm tra lại thì giữ chip cũ, chỉ icon Refresh quay |
-  | `Couldn't check` (trung tính) | Kiểm tra lỗi, quá 10 giây, hoặc CLI không nói rõ đăng nhập (`check_failed`) | Nút Retry (chỉ vendor đó) và dòng "Last known: <trạng thái> (<tuổi>)" |
+  | `Couldn't check` (trung tính) | Kiểm tra lỗi, quá 10 giây, hoặc CLI không nói rõ đăng nhập (`check_failed`) | Nút Retry (chỉ vendor đó) và dòng "Last known: <trạng thái> (<tuổi>)"; lý do theo `check_outcome`: `timed_out` thì "The <vendor> CLI did not answer within 10s", còn lại là câu chung |
   | `Signed in` (thành công, icon check) | CLI báo `logged_in` | |
 
 - **Khi nào kiểm tra**: mở pane thì kiểm tra cả ba vendor song song nếu lần kiểm tra mới nhất cũ hơn 60 giây; icon Refresh luôn kiểm tra lại tất cả và quay trong lúc kiểm tra; Retry kiểm tra một vendor; login xong thì host kiểm tra lại vendor đó; probe của chat nháp vẫn như cũ và kết quả của nó cũng cập nhật pane. Pane đọc danh sách bằng `ListAccounts` (không chạy CLI) và kiểm tra bằng `CheckAccounts`.
+- **agy** (v0.18): thẻ agy hiện `Signed in` hoặc `Needs sign-in` như Claude và Codex, vì host đọc đăng nhập từ `agy models` ([orchestration §8](/dev-kit/core-harness/orchestration#8-quota-và-account)); thẻ agy không bao giờ nằm ở `Couldn't check` sau một lần kiểm tra thành công.
 - **Host** (v0.18): không bao giờ báo `ok` khi chưa biết đăng nhập (trạng thái `unknown` cho tới khi CLI nói rõ); trả kết quả riêng cho từng vendor để một CLI thiếu không làm hỏng các vendor còn lại; ghi `checked_at` và `cli`; mỗi lần kiểm tra có giới hạn 10 giây; lần kiểm tra lỗi giữ trạng thái biết gần nhất cùng thời điểm của nó.
 - **Quota chưa có số liệu** (v0.18): dòng chữ thay cho thanh vạch xám. Vendor có quota trực tiếp (claude, codex) nhưng chưa có cửa sổ: "No usage yet — appears after the first session". Vendor không có tín hiệu quota (agy): "agy doesn't report quota". Thanh vạch chỉ hiện khi đã có cửa sổ; không đoán số.
 - **Ngưỡng do host cấp**: `Account` trong `fugue.accounts.v1` thêm field `quota_gate` (tỉ lệ, 0 là không có ngưỡng), lấy từ giá trị host đang áp dụng. App không tự viết số 85%.
