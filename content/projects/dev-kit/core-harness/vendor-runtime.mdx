@@ -195,7 +195,7 @@ Chi phí của mặc định: phiên kéo theo plugin của user làm tăng toke
 
 ### 7.1 Permission mode của phiên (v0.13, đề xuất, Fugue FUG-134)
 
-**Đề xuất, chờ chủ dự án duyệt**, trừ hai quyết định của chủ dự án ngày 2026-11-30 ghi bên dưới. Chủ dự án quyết định (2026-11-30): mỗi vendor dùng **danh sách mode riêng của vendor với tên của vendor** (không có tập chung của Fugue), đổi được giữa phiên ở nơi vendor hỗ trợ, và chip trong composer chỉ đọc sau khi bắt đầu ở nơi vendor không đổi được (UI thuộc [desktop-app §5.7](/dev-kit/core-harness/desktop-app#57-phiên-nháp-và-hàng-chip-của-composer-v018-fugue-fug-121)).
+**Đề xuất, chờ chủ dự án duyệt**, trừ các quyết định của chủ dự án ngày 2026-11-30 ghi bên dưới. Chủ dự án quyết định (2026-11-30): mỗi vendor dùng **danh sách mode riêng của vendor với tên của vendor** (không có tập chung của Fugue), đổi được giữa phiên ở nơi vendor hỗ trợ, và chip trong composer chỉ đọc sau khi bắt đầu ở nơi vendor không đổi được (UI thuộc [desktop-app §5.7](/dev-kit/core-harness/desktop-app#57-phiên-nháp-và-hàng-chip-của-composer-v018-fugue-fug-121)).
 
 | | Claude | Codex | agy |
 | --- | --- | --- | --- |
@@ -210,6 +210,9 @@ Quyết định của chủ dự án, 2026-11-30:
 1. **`auto` của Claude và agy được giữ, kèm cảnh báo.** Khi một mode tự duyệt được chọn hoặc đang có hiệu lực, chip mode và dòng của nó trong menu dùng màu trạng thái cảnh báo có sẵn (không có token theme mới) và tooltip "Auto-approves actions; the vendor decides what still asks." Host đánh dấu các mode này (`auto_approves` trong `Capability.permission_mode_options`); app không tự suy ra từ tên.
 2. **Danh sách Codex theo mặc định của vendor**: chỉ các preset phê duyệt dựng sẵn của Codex, với tên của chính Codex. Preset đọc từ chuỗi trong binary `codex` 0.147.0 đã cài (tên và mô tả của ba preset: Read Only, Default (giống chế độ Agent), Full Access; `read-only`, `danger-full-access`) cộng schema 0.167 đã ghi, trong đó `thread/start` mặc định `on-request` kèm `workspaceWrite`; **danh sách preset của chính 0.167.x chưa kiểm được trên máy** (binary đã cài là 0.147.0). `untrusted/workspace-write` tự chế đã bỏ vì không phải preset. Preset Full Access dùng `danger-full-access` nên vẫn bị cấm theo §8, không liệt kê, và là câu hỏi mở cho chủ dự án.
 3. Chấp nhận như đã dựng: Claude qua control request thay vì `--permission-mode`; Codex đổi ở lượt kế với trạng thái chờ; giữ `dontAsk`.
+4. **Preset Full Access của Codex vẫn bị cấm và không liệt kê** (chủ dự án, 2026-11-30): `danger-full-access` (hoặc `never` kèm quyền ghi toàn bộ) chỉ vào danh sách khi chủ dự án cho phép tường minh; không còn là câu hỏi mở.
+5. **Nhãn "Vendor default" của phiên nháp giữ nguyên** (chủ dự án, 2026-11-30): phiên nháp chưa chọn mode thì chip hiện "Vendor default", host không gửi mode nào.
+6. **Dòng `auto` trong menu có tooltip riêng** (chủ dự án, 2026-11-30): cùng chữ với tooltip của chip, "Auto-approves actions; the vendor decides what still asks.", hiện sau độ trễ hover thường lệ; không token theme mới.
 
 Luật:
 
