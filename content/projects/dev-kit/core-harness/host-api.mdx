@@ -208,7 +208,7 @@ Client desktop Electron ([desktop shell §4](/dev-kit/core-harness/desktop-shell
 
 | ID | Thay đổi |
 | --- | --- |
-| HA-07 | **Giới hạn message gửi đi** của `Subscribe` bằng `SendMaxBytes` (4 MiB). Nội dung lớn hơn đi qua RPC đọc riêng (`TranscriptItem`, `ReadWorkspaceFile`), không đi qua stream |
+| HA-07 | **Giới hạn message gửi đi** của `Subscribe` bằng `SendMaxBytes`: **4 MiB lúc đầu**, rồi tối ưu dần theo số đo của ES-E01 và ES-E03 (chủ dự án quyết định 2026-12-01). Đổi con số chỉ cần sửa dòng này kèm số đo, không cần quyết định mới. Nội dung lớn hơn đi qua RPC đọc riêng (`TranscriptItem`, `ReadWorkspaceFile`), không đi qua stream |
 | HA-08 | **Gửi chậm không giữ khoá**: `stream.Send` bị chặn vì flow control của client không được giữ khoá của hub hay của transcript. Client chậm quá buffer vẫn bị kết thúc bằng `resync_required` như §6 |
 
 Không đổi:

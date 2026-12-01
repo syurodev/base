@@ -5,7 +5,7 @@ description: H-44 — client desktop của Fugue chạy trên Electron thay cho 
 
 # Desktop shell (Electron)
 
-Trạng thái: **v0.1 (2026-12-01), đề xuất, chờ chủ dự án duyệt** ([D-35](/dev-kit/core-harness/decisions-and-validation)). Chủ dự án đã chốt hướng Electron, stack, ngân sách RAM 1 GB và việc hoãn kiểm bộ gõ (2026-12-01). Trang này ghi các quyết định đó cùng kết quả spike transport (Fugue PR #304, `c61452f`). H-44 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map); thay phần toolkit của [desktop app](/dev-kit/core-harness/desktop-app) (DA-01, DA-02, DA-03, DA-05, §2, §4, §8, §9). Đặc tả màn hình và hành vi của desktop app (§5, §6) và lớp 1 của [UI kit](/dev-kit/core-harness/ui-kit) giữ nguyên.
+Trạng thái: **v0.1 (2026-12-01), đề xuất, chờ chủ dự án duyệt** ([D-35](/dev-kit/core-harness/decisions-and-validation)). Chủ dự án đã chốt hướng Electron, stack, ngân sách RAM 1 GB, việc hoãn kiểm bộ gõ, đóng băng Gio ngay (ES-12) và giới hạn 4 MiB lúc đầu cho HA-07 (2026-12-01). Trang này ghi các quyết định đó cùng kết quả spike transport (Fugue PR #304, `c61452f`). H-44 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map); thay phần toolkit của [desktop app](/dev-kit/core-harness/desktop-app) (DA-01, DA-02, DA-03, DA-05, §2, §4, §8, §9). Đặc tả màn hình và hành vi của desktop app (§5, §6) và lớp 1 của [UI kit](/dev-kit/core-harness/ui-kit) giữ nguyên.
 
 ## 1. Phạm vi
 
@@ -40,7 +40,7 @@ Cái giá chấp nhận: app nặng hơn (ngân sách ở §7), thêm chuỗi cu
 | ES-09 | **Ngân sách hiệu năng** ở §7 là điều kiện phát hành, thay §9 của desktop app. RAM đo bằng **PSS**, không đo bằng RSS |
 | ES-10 | **Nhiều cửa sổ**: mỗi cửa sổ có renderer và port riêng; `hostlink` dùng chung một kết nối HTTP/2 và ghép stream. Bố cục vẫn lưu ở host theo DA-10 |
 | ES-11 | **Gõ tiếng Việt**: DA-06 vẫn là điều kiện phát hành. Chủ dự án hoãn kiểm (2026-12-01); DA-E02 phải đạt trước cổng E2 (§10). Đường lùi nếu Wayland không đạt: chạy qua XWayland (`--ozone-platform=x11`), đo lại độ nét ở scale 1,25 |
-| ES-12 | **Đóng băng Gio** từ khi D-35 được duyệt: `ui/` chỉ nhận sửa lỗi chặn việc dùng hằng ngày; không làm màn hình hay module mới trên Gio |
+| ES-12 | **Đóng băng Gio** từ 2026-12-01 (chủ dự án quyết định): `ui/` chỉ nhận sửa lỗi chặn việc dùng hằng ngày; không làm màn hình hay module mới trên Gio; việc Gio đang dở chỉ được xong ở dạng sửa lỗi |
 
 ## 4. Đường nối host
 
@@ -132,7 +132,7 @@ Spike chỉ đề xuất, không sửa host. Chi tiết ở [host API §6.1](/de
 
 | Thay đổi | Mức | Bằng chứng |
 | --- | --- | --- |
-| `SendMaxBytes` cho stream `Subscribe` (HA-07) | Bắt buộc trước cổng E1 | Một message 20 MB làm proxy tăng khoảng 80 MiB |
+| `SendMaxBytes` cho stream `Subscribe` (HA-07), 4 MiB lúc đầu rồi tối ưu dần theo số đo | Bắt buộc trước cổng E1 | Một message 20 MB làm proxy tăng khoảng 80 MiB |
 | `stream.Send` bị chặn không giữ khoá của lõi (HA-08) | Bắt buộc trước cổng E1 | B dựa vào flow control của HTTP/2 để giữ host lại |
 | `content_json` của item tải lười | Nên làm | 20 MB mất 201–405 ms để tới và khoảng 45 ms để parse |
 | Topic ngoài transcript chuyển từ JSON sang proto | Nên làm | Lập luận thiết kế; chưa có số đo đầu-cuối |
