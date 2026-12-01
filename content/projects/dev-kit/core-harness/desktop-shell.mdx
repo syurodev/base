@@ -5,7 +5,7 @@ description: H-44 — client desktop của Fugue chạy trên Electron thay cho 
 
 # Desktop shell (Electron)
 
-Trạng thái: **v0.1 (2026-12-01), chủ dự án duyệt 2026-12-01 (base-doc PR #80)** ([D-35](/dev-kit/core-harness/decisions-and-validation)). Chủ dự án đã chốt hướng Electron, stack, ngân sách RAM 1 GB, việc hoãn kiểm bộ gõ, đóng băng Gio ngay (ES-12) và giới hạn 4 MiB lúc đầu cho HA-07 (2026-12-01). Trang này ghi các quyết định đó cùng kết quả spike transport (Fugue PR #304, `c61452f`). H-44 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map); thay phần toolkit của [desktop app](/dev-kit/core-harness/desktop-app) (DA-01, DA-02, DA-03, DA-05, §2, §4, §8, §9). Đặc tả màn hình và hành vi của desktop app (§5, §6) và lớp 1 của [UI kit](/dev-kit/core-harness/ui-kit) giữ nguyên.
+Trạng thái: **v0.2 (2026-12-01)**: ES-05 thay kiểm uid của peer bằng kiểm lại dev và inode sau khi nối (§5.1), Fugue FUG-137. **v0.1 (2026-12-01), chủ dự án duyệt 2026-12-01 (base-doc PR #80)** ([D-35](/dev-kit/core-harness/decisions-and-validation)). Chủ dự án đã chốt hướng Electron, stack, ngân sách RAM 1 GB, việc hoãn kiểm bộ gõ, đóng băng Gio ngay (ES-12) và giới hạn 4 MiB lúc đầu cho HA-07 (2026-12-01). Trang này ghi các quyết định đó cùng kết quả spike transport (Fugue PR #304, `c61452f`). H-44 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map); thay phần toolkit của [desktop app](/dev-kit/core-harness/desktop-app) (DA-01, DA-02, DA-03, DA-05, §2, §4, §8, §9). Đặc tả màn hình và hành vi của desktop app (§5, §6) và lớp 1 của [UI kit](/dev-kit/core-harness/ui-kit) giữ nguyên.
 
 ## 1. Phạm vi
 
@@ -33,7 +33,7 @@ Cái giá chấp nhận: app nặng hơn (ngân sách ở §7), thêm chuỗi cu
 | ES-02 | **Mô hình process**: process main lo cửa sổ, menu, vòng đời app và khởi động host; **một utility process `hostlink`** giữ kết nối duy nhất tới host; mỗi cửa sổ một renderer; mỗi renderer một Web Worker decode dữ liệu. Process main **không nằm trên đường dữ liệu** (§4) |
 | ES-03 | **Transport**: renderer gọi client sinh từ proto qua một Connect Transport riêng chạy trên `MessagePort` nối thẳng tới `hostlink`. `hostlink` chuyển frame Connect thô, không decode. Có backpressure theo credit và gộp frame kiểu leading-edge (§4) |
 | ES-04 | **Bảo mật renderer**: `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false`; nội dung chỉ nạp từ protocol riêng `app://app`, CSP chặt, không nội dung remote; chặn điều hướng và mở cửa sổ mới; Electron Fuses tắt `RunAsNode` và các cờ inspect của Node, bật kiểm tra toàn vẹn asar. Không bao giờ chạy `--no-sandbox` |
-| ES-05 | **Ranh giới tin cậy ở `hostlink`**: chỉ `hostlink` chạm socket, kiểm tin cậy socket như client Go (`DialTrusted`: thư mục riêng, owner, mode, uid của peer) và tự gửi `Hello` với kind `app`. Allowlist theo service, method, kiểu gọi và kích thước request; renderer không gọi được `Hello`, `Shutdown` hay method ngoài danh sách. Port chỉ trao cho main frame có URL `app://app/`, gửi đúng origin đó |
+| ES-05 | **Ranh giới tin cậy ở `hostlink`**: chỉ `hostlink` chạm socket, kiểm tin cậy socket như client Go (`DialTrusted`: thư mục riêng, owner, mode, không symlink) và tự gửi `Hello` với kind `app`. **v0.2**: thay cho uid của peer, `hostlink` kiểm lại dev và inode của socket sau khi nối (§5.1). Allowlist theo service, method, kiểu gọi và kích thước request; renderer không gọi được `Hello`, `Shutdown` hay method ngoài danh sách. Port chỉ trao cho main frame có URL `app://app/`, gửi đúng origin đó |
 | ES-06 | **Stack UI**: React 19 + React Compiler, TypeScript strict; protobuf-es v2 và connect-es; TanStack Query cho dữ liệu của host (cập nhật theo event stream), Zustand cho state của view; TanStack Virtual cho danh sách dài; markdown chia theo block, chỉ parse lại block đang stream; Shiki chạy trong Worker; CodeMirror 6 cho xem code và diff; xterm.js cho terminal; react-resizable-panels và dnd-kit cho lưới slot; lucide-react; Inter và JetBrains Mono đóng gói |
 | ES-07 | **Kit**: component kiểu shadcn dựng trên **Base UI** và Tailwind v4, copy **một lần** vào `desktop/src/kit` rồi thuộc về Fugue, sửa theo token và luật của [UI kit](/dev-kit/core-harness/ui-kit) lớp 1. Chỉ `kit/` được import Base UI; luật này khoá bằng lint. Không chạy lại CLI để ghi đè component đã sửa |
 | ES-08 | **Build và gói**: Bun làm package manager và chạy script; electron-vite để build; electron-builder để đóng gói. Chi tiết ở §6 |
@@ -67,6 +67,16 @@ process main: cửa sổ, menu, vòng đời; chỉ tạo MessageChannelMain và
 | Renderer gọi lệnh quản trị host | `Shutdown`, `Hello` và method ngoài allowlist bị chặn ở `hostlink`, không tới host |
 | Secret và master password | Đi qua RPC trong allowlist như mọi lệnh khác; renderer không lưu, không ghi log; host vẫn redact (TR-10) |
 | Chuỗi cung ứng npm | §6: chặn script cài đặt, chờ bản phát hành đủ cũ, lockfile đóng băng trong CI |
+
+### 5.1 Vì sao không kiểm uid của peer (v0.2)
+
+Node không có API đọc uid của peer qua socket, và app không dùng native module (§6). Kiểm uid của peer cũng gần như không thêm gì:
+
+- Muốn giả làm host, kẻ tấn công phải tạo socket trong thư mục `0700` thuộc user. Chỉ root hoặc chính user đó làm được.
+- Root và tiến trình cùng user đều vượt qua kiểm uid của peer, kể cả ở client Go.
+- Host trả uid trong `Hello` không chứng minh được gì, vì kẻ giả mạo chính là bên trả lời.
+
+Vì vậy `hostlink` kiểm thư mục riêng, owner, mode và symlink trước khi nối, rồi kiểm lại dev và inode của socket sau khi nối để bắt việc tráo file. Phía host vẫn kiểm uid của client như trước, nên chiều bảo vệ host không đổi.
 
 ## 6. Build, gói và phụ thuộc
 
@@ -153,7 +163,7 @@ Module giai đoạn B ([activation §7.1](/dev-kit/core-harness/activation)) là
 | ID | Nội dung |
 | --- | --- |
 | **ES-E01** | Ngưỡng §7 đạt khi đầy tải trên máy Ubuntu của chủ dự án; RAM đo bằng PSS; ghi cấu hình máy và bản ghi chạy |
-| **ES-E02** | Transport: allowlist chặn `Hello`, `Shutdown` và method ngoài danh sách; port chỉ tới main frame `app://app/`; port mới thu hồi port cũ; `hostlink` từ chối socket sai owner, sai mode hoặc sai uid của peer |
+| **ES-E02** | Transport: allowlist chặn `Hello`, `Shutdown` và method ngoài danh sách; port chỉ tới main frame `app://app/`; port mới thu hồi port cũ; `hostlink` từ chối socket sai owner, sai mode, là symlink, hoặc bị tráo giữa lúc kiểm và lúc nối (dev hoặc inode đổi) |
 | **ES-E03** | Backpressure: lũ 300 MB với renderer tiêu thụ chậm giữ đệm ở `hostlink` ≤ 16 MiB, RAM phẳng, nhập liệu ≤ 100 ms |
 | **ES-E04** | Mất kết nối: kill host giữa stream, nối lại bằng cursor; không mất, không trùng, không coi đứt kết nối là kết thúc bình thường |
 | **ES-E05** | Gói `.deb` cài và chạy được với sandbox bật trên Ubuntu có `apparmor_restrict_unprivileged_userns=1`, không có `--no-sandbox` |
