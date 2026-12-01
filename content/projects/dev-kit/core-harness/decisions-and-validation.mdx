@@ -338,7 +338,7 @@ Native runtime không nằm trên đường này. Còn các bước trên là nh
 
 ## D-35 — Client desktop chạy trên Electron thay cho Gio
 
-**Lựa chọn (chủ dự án, 2026-12-01; trang thiết kế chờ duyệt):**
+**Lựa chọn (chủ dự án, 2026-12-01; trang thiết kế duyệt ở base-doc PR #80):**
 
 - Client desktop chuyển từ Gio sang **Electron**, trong `desktop/` của repo Fugue; app Gio ở `ui/` đóng băng (chỉ sửa lỗi chặn việc dùng hằng ngày) và được gỡ ở cổng E2. Chi tiết ở [desktop shell](/dev-kit/core-harness/desktop-shell) (H-44).
 - Đường nối host: một utility process giữ kết nối tới socket, nối thẳng tới renderer bằng `MessagePort`, chuyển frame thô, có backpressure theo credit; process main không nằm trên đường dữ liệu. Chọn theo số đo của spike transport (Fugue PR #304).

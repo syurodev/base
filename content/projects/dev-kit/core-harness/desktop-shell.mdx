@@ -5,7 +5,7 @@ description: H-44 — client desktop của Fugue chạy trên Electron thay cho 
 
 # Desktop shell (Electron)
 
-Trạng thái: **v0.1 (2026-12-01), đề xuất, chờ chủ dự án duyệt** ([D-35](/dev-kit/core-harness/decisions-and-validation)). Chủ dự án đã chốt hướng Electron, stack, ngân sách RAM 1 GB, việc hoãn kiểm bộ gõ, đóng băng Gio ngay (ES-12) và giới hạn 4 MiB lúc đầu cho HA-07 (2026-12-01). Trang này ghi các quyết định đó cùng kết quả spike transport (Fugue PR #304, `c61452f`). H-44 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map); thay phần toolkit của [desktop app](/dev-kit/core-harness/desktop-app) (DA-01, DA-02, DA-03, DA-05, §2, §4, §8, §9). Đặc tả màn hình và hành vi của desktop app (§5, §6) và lớp 1 của [UI kit](/dev-kit/core-harness/ui-kit) giữ nguyên.
+Trạng thái: **v0.1 (2026-12-01), chủ dự án duyệt 2026-12-01 (base-doc PR #80)** ([D-35](/dev-kit/core-harness/decisions-and-validation)). Chủ dự án đã chốt hướng Electron, stack, ngân sách RAM 1 GB, việc hoãn kiểm bộ gõ, đóng băng Gio ngay (ES-12) và giới hạn 4 MiB lúc đầu cho HA-07 (2026-12-01). Trang này ghi các quyết định đó cùng kết quả spike transport (Fugue PR #304, `c61452f`). H-44 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map); thay phần toolkit của [desktop app](/dev-kit/core-harness/desktop-app) (DA-01, DA-02, DA-03, DA-05, §2, §4, §8, §9). Đặc tả màn hình và hành vi của desktop app (§5, §6) và lớp 1 của [UI kit](/dev-kit/core-harness/ui-kit) giữ nguyên.
 
 ## 1. Phạm vi
 
@@ -128,7 +128,7 @@ Fugue PR #304 (draft, không merge), `desktop-spike/RESULTS.md`, commit `c61452f
 
 ## 9. Thay đổi cần ở host
 
-Spike chỉ đề xuất, không sửa host. Chi tiết ở [host API §6.1](/dev-kit/core-harness/host-api#61-giới-hạn-luồng-cho-client-desktop-v025-đề-xuất).
+Spike chỉ đề xuất, không sửa host. Chi tiết ở [host API §6.1](/dev-kit/core-harness/host-api#61-giới-hạn-luồng-cho-client-desktop-v025).
 
 | Thay đổi | Mức | Bằng chứng |
 | --- | --- | --- |
