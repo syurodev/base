@@ -1,0 +1,165 @@
+---
+title: Desktop shell (Electron)
+description: H-44 — client desktop của Fugue chạy trên Electron thay cho Gio; mô hình process, đường nối host qua utility process và MessagePort có backpressure, bảo mật renderer, stack UI, kit trên Base UI, đóng gói, ngân sách hiệu năng đo bằng PSS, kết quả spike và lộ trình chuyển.
+---
+
+# Desktop shell (Electron)
+
+Trạng thái: **v0.1 (2026-12-01), chủ dự án duyệt 2026-12-01 (base-doc PR #80)** ([D-35](/dev-kit/core-harness/decisions-and-validation)). Chủ dự án đã chốt hướng Electron, stack, ngân sách RAM 1 GB, việc hoãn kiểm bộ gõ, đóng băng Gio ngay (ES-12) và giới hạn 4 MiB lúc đầu cho HA-07 (2026-12-01). Trang này ghi các quyết định đó cùng kết quả spike transport (Fugue PR #304, `c61452f`). H-44 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map); thay phần toolkit của [desktop app](/dev-kit/core-harness/desktop-app) (DA-01, DA-02, DA-03, DA-05, §2, §4, §8, §9). Đặc tả màn hình và hành vi của desktop app (§5, §6) và lớp 1 của [UI kit](/dev-kit/core-harness/ui-kit) giữ nguyên.
+
+## 1. Phạm vi
+
+- Client desktop duy nhất của Fugue chạy trên **Electron**, trong thư mục `desktop/` của repo Fugue, thay cho app Gio ở `ui/`.
+- Host không đổi: vẫn là `fugue serve` với [Host API](/dev-kit/core-harness/host-api) (Connect, protobuf, unix socket h2c). App không có logic nghiệp vụ (CL-03).
+- Trang này nói **chạy trên gì và nối thế nào**. Màn hình nào, hành vi ra sao vẫn ở [desktop app](/dev-kit/core-harness/desktop-app) và [UI kit](/dev-kit/core-harness/ui-kit).
+
+Ngoài phạm vi: Windows, ký gói và auto-update, điện thoại, web.
+
+## 2. Vì sao Electron
+
+| Lựa chọn | Kết luận |
+| --- | --- |
+| Gio (đang dùng) | Bỏ. Khoảng 68.000 dòng UI và 48.000 dòng test mới cho phạm vi giai đoạn A. Phải tự làm renderer markdown, lớp nổi, focus-visible, bóng; không có kéo thả giữa cửa sổ, không nhận file thả từ hệ điều hành, clipboard chỉ đọc chữ, không có letter-spacing hay tính năng OpenType. Module giai đoạn B (terminal, diff, xem code, bảng dữ liệu) mỗi cái là một dự án tự viết |
+| Wails, Tauri | Loại: trên Linux dùng WebKitGTK, nguồn lag đã ghi ở D-31 |
+| **Electron** | Chromium render đồng nhất trên Ubuntu và macOS; có sẵn terminal, editor, diff, list ảo và bảng; agent viết React tốt hơn Gio rõ rệt. Host API đã thiết kế cho Electron từ D-30 |
+
+Cái giá chấp nhận: app nặng hơn (ngân sách ở §7), thêm chuỗi cung ứng npm (§6), và gõ tiếng Việt trên Wayland chưa kiểm (ES-11).
+
+## 3. Quyết định
+
+| ID | Quyết định |
+| --- | --- |
+| ES-01 | Client là app Electron trong `desktop/` của repo Fugue. Proto, `buf generate` cho TypeScript, `buf breaking` và CI dùng chung một repo. App chỉ nói chuyện với host qua Host API (principal `local`, client kind `app`); DA-07 (app tự khởi động host) giữ nguyên |
+| ES-02 | **Mô hình process**: process main lo cửa sổ, menu, vòng đời app và khởi động host; **một utility process `hostlink`** giữ kết nối duy nhất tới host; mỗi cửa sổ một renderer; mỗi renderer một Web Worker decode dữ liệu. Process main **không nằm trên đường dữ liệu** (§4) |
+| ES-03 | **Transport**: renderer gọi client sinh từ proto qua một Connect Transport riêng chạy trên `MessagePort` nối thẳng tới `hostlink`. `hostlink` chuyển frame Connect thô, không decode. Có backpressure theo credit và gộp frame kiểu leading-edge (§4) |
+| ES-04 | **Bảo mật renderer**: `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false`; nội dung chỉ nạp từ protocol riêng `app://app`, CSP chặt, không nội dung remote; chặn điều hướng và mở cửa sổ mới; Electron Fuses tắt `RunAsNode` và các cờ inspect của Node, bật kiểm tra toàn vẹn asar. Không bao giờ chạy `--no-sandbox` |
+| ES-05 | **Ranh giới tin cậy ở `hostlink`**: chỉ `hostlink` chạm socket, kiểm tin cậy socket như client Go (`DialTrusted`: thư mục riêng, owner, mode, uid của peer) và tự gửi `Hello` với kind `app`. Allowlist theo service, method, kiểu gọi và kích thước request; renderer không gọi được `Hello`, `Shutdown` hay method ngoài danh sách. Port chỉ trao cho main frame có URL `app://app/`, gửi đúng origin đó |
+| ES-06 | **Stack UI**: React 19 + React Compiler, TypeScript strict; protobuf-es v2 và connect-es; TanStack Query cho dữ liệu của host (cập nhật theo event stream), Zustand cho state của view; TanStack Virtual cho danh sách dài; markdown chia theo block, chỉ parse lại block đang stream; Shiki chạy trong Worker; CodeMirror 6 cho xem code và diff; xterm.js cho terminal; react-resizable-panels và dnd-kit cho lưới slot; lucide-react; Inter và JetBrains Mono đóng gói |
+| ES-07 | **Kit**: component kiểu shadcn dựng trên **Base UI** và Tailwind v4, copy **một lần** vào `desktop/src/kit` rồi thuộc về Fugue, sửa theo token và luật của [UI kit](/dev-kit/core-harness/ui-kit) lớp 1. Chỉ `kit/` được import Base UI; luật này khoá bằng lint. Không chạy lại CLI để ghi đè component đã sửa |
+| ES-08 | **Build và gói**: Bun làm package manager và chạy script; electron-vite để build; electron-builder để đóng gói. Chi tiết ở §6 |
+| ES-09 | **Ngân sách hiệu năng** ở §7 là điều kiện phát hành, thay §9 của desktop app. RAM đo bằng **PSS**, không đo bằng RSS |
+| ES-10 | **Nhiều cửa sổ**: mỗi cửa sổ có renderer và port riêng; `hostlink` dùng chung một kết nối HTTP/2 và ghép stream. Bố cục vẫn lưu ở host theo DA-10 |
+| ES-11 | **Gõ tiếng Việt**: DA-06 vẫn là điều kiện phát hành. Chủ dự án hoãn kiểm (2026-12-01); DA-E02 phải đạt trước cổng E2 (§10). Đường lùi nếu Wayland không đạt: chạy qua XWayland (`--ozone-platform=x11`), đo lại độ nét ở scale 1,25 |
+| ES-12 | **Đóng băng Gio** từ 2026-12-01 (chủ dự án quyết định): `ui/` chỉ nhận sửa lỗi chặn việc dùng hằng ngày; không làm màn hình hay module mới trên Gio; việc Gio đang dở chỉ được xong ở dạng sửa lỗi |
+
+## 4. Đường nối host
+
+```text
+renderer (React) ──Transport──▶ Web Worker ══MessagePort══▶ hostlink (utility process) ──h2c──▶ unix socket ──▶ fugue serve
+                                   decode                        frame thô, credit
+process main: cửa sổ, menu, vòng đời; chỉ tạo MessageChannelMain và trao port, không chuyển dữ liệu
+```
+
+- **Trao port**: renderer xin port qua preload; process main kiểm `senderFrame` là main frame của cửa sổ đó với URL `app://app/`, tạo `MessageChannelMain`, trao một đầu cho `hostlink` và đầu kia cho renderer. Port mới của một cửa sổ thu hồi port cũ và huỷ mọi stream của nó.
+- **Frame thô**: `hostlink` không decode message trả về. Nó chỉ đọc header để áp allowlist, và kiểm envelope kết thúc stream: kết nối đứt giữa stream báo `unavailable`, không coi là kết thúc bình thường.
+- **Decode ở Worker**: Worker decode protobuf và gửi view model gọn về luồng chính bằng transfer. Spike đo: chặng `hostlink` → Worker luôn copy (khoảng 0,9 GB/s, vì `MessagePortMain` không nhận ArrayBuffer trong danh sách transfer); chặng Worker → luồng chính transfer được.
+- **Backpressure theo credit**: renderer cấp credit theo byte; `hostlink` chỉ đọc tiếp stream HTTP/2 khi còn credit. Nhờ vậy cửa sổ flow control của HTTP/2 giữ host lại, không có hàng đợi phình trong userland. Phía host, client chậm quá buffer thì stream kết thúc với `resync_required` ([host API §6](/dev-kit/core-harness/host-api#6-event-stream)).
+- **Gộp frame**: frame đầu tiên sau một quãng yên gửi đi ngay; các frame tiếp theo gộp tới 16 ms hoặc 64 KiB. Gộp kiểu trailing (luôn chờ 16 ms) bị loại vì trượt cổng độ trễ ở spike.
+- **Terminal**: PTY chạy ở host; luồng bidi đi cùng đường này (host API §4).
+
+## 5. Bảo mật
+
+| Rủi ro | Chặn bằng |
+| --- | --- |
+| Renderer bị chiếm (XSS trong markdown, output tool) | Sandbox, không Node, CSP, không remote; renderer chỉ có một port và chỉ gọi được method trong allowlist |
+| Port lọt sang frame khác | Chỉ trao cho main frame `app://app/`, `postMessage` với đúng origin; port mới thu hồi port cũ |
+| Process khác giả làm host | `hostlink` kiểm tin cậy socket như `DialTrusted` của client Go (ES-05) |
+| Renderer gọi lệnh quản trị host | `Shutdown`, `Hello` và method ngoài allowlist bị chặn ở `hostlink`, không tới host |
+| Secret và master password | Đi qua RPC trong allowlist như mọi lệnh khác; renderer không lưu, không ghi log; host vẫn redact (TR-10) |
+| Chuỗi cung ứng npm | §6: chặn script cài đặt, chờ bản phát hành đủ cũ, lockfile đóng băng trong CI |
+
+## 6. Build, gói và phụ thuộc
+
+- **Bun**:
+  - `trustedDependencies` chỉ có `electron`;
+  - `minimumReleaseAge` 7 ngày trong `bunfig.toml`;
+  - `linker = "hoisted"` để electron-builder thấy `node_modules` phẳng;
+  - CI cài bằng lockfile đóng băng.
+- **Pin chính xác** mọi phiên bản; Electron theo dòng stable hiện hành (spike: 45.4.1, Chromium 156), nâng major theo lịch vá bảo mật của Chromium.
+- **Không có native Node module**. PTY, git và file đều ở host Go.
+- **Host đi kèm** trong `extraResources`; app chạy `fugue serve` như DA-07.
+- **Sandbox của Chromium trên Ubuntu**: Ubuntu 24.04 trở lên bật `kernel.apparmor_restrict_unprivileged_userns=1`, nên `chrome-sandbox` phải thuộc root với quyền 4755, hoặc có profile AppArmor riêng. Vì vậy:
+  - **Dev**: sau khi cài dependency, chạy một task đặt quyền cho `chrome-sandbox` (cần sudo). Cài lại dependency làm mất quyền này.
+  - **Gói Linux là `.deb`**, bước sau cài đặt SUID cho `chrome-sandbox` hoặc cài profile AppArmor. Không dùng AppImage vì không làm được bước này.
+  - **macOS**: app bundle không ký ở giai đoạn này.
+
+## 7. Ngân sách hiệu năng
+
+Đo trên máy Ubuntu của chủ dự án, phiên Wayland, scale 1,25, cửa sổ **đang hiện trên màn hình** (compositor Wayland không cho cửa sổ bị che vẽ, nên số đo khi bị che là sai).
+
+**Đầy tải** nghĩa là:
+- 2 cửa sổ, lưới 3×2 đầy slot;
+- 1 transcript 10.000 item đang stream;
+- 1 terminal đang chạy;
+- 1 diff lớn đang mở.
+
+| Chỉ số | Ngưỡng |
+| --- | --- |
+| RAM khi đầy tải | **≤ 1 GB**, tổng **PSS** của mọi process của app (`/proc/<pid>/smaps_rollup`) |
+| Vẽ khi stream và cuộn | 60 fps |
+| Host → vẽ, p95 | ≤ 50 ms |
+| Event loop của process main, p99 | ≤ 10 ms |
+| Mở phiên 10.000 item | Cửa sổ đầu tiên ≤ 500 ms; không long task > 100 ms trên luồng chính của renderer |
+| Blob 20 MB | Không đứng UI > 100 ms |
+| Đệm ở `hostlink` | ≤ 16 MiB với renderer tiêu thụ chậm; RAM không tăng dần |
+| Độ trễ nhập liệu khi bị lũ dữ liệu | ≤ 100 ms |
+| CPU khi rảnh | ≤ 1% một core |
+
+**Vì sao PSS:** `app.getAppMetrics()` trả RSS, tính lại thư viện dùng chung của Electron trong từng process. Đo lúc rảnh ở spike: tổng RSS 618 MiB, tổng PSS 213 MiB.
+
+## 8. Kết quả spike transport
+
+Fugue PR #304 (draft, không merge), `desktop-spike/RESULTS.md`, commit `c61452f`. Electron 45.4.1, sandbox bật, host giả dùng proto thật, trung vị 3 lần chạy. A là phương án process main làm proxy; B là phương án ở §4 với gộp trailing 16 ms; B-lead là phương án đã chọn.
+
+| Cổng | A | B | B-lead |
+| --- | --- | --- | --- |
+| Event loop main p99 ≤ 10 ms | Trượt ở burst 8 MiB (20,5 ms); 35 ms ở blob 20 MB | Đạt | Đạt |
+| Mở 10.000 item ≤ 500 ms | 422 ms | 267 ms | 250 ms |
+| Host → vẽ p95 ≤ 50 ms, 60 fps | 24,5 ms | **52,9 ms, trượt** | 46,6 ms |
+| Blob 20 MB không đứng UI | Đạt | Đạt | Đạt |
+| Đệm khi tiêu thụ chậm | Không chặn; renderer giữ 446 MiB ở 300 MB | 1,06 MiB | 1,06 MiB |
+| Mất kết nối giữa stream | Đúng 20.000/20.000 | Đúng | Đúng |
+
+- **Chọn B-lead** vì chỉ nó vừa giữ đệm có giới hạn cứng vừa đạt cổng độ trễ. A nhẹ hơn và vẽ nhanh hơn nhưng không chặn được host đẩy quá nhiều.
+- Biên của cổng host → vẽ chỉ còn 3,4 ms; giữ cổng này trong mọi thay đổi về sau.
+- Kịch bản mở 10.000 item của spike gửi cả phiên trong một snapshot 16 MiB. Đó là trường hợp xấu nhất do host giả tạo ra: host thật chỉ gửi item đang mở và client nạp lịch sử bằng `TranscriptPage` ([transcript §6](/dev-kit/core-harness/transcript#6-read-model-trên-host-api)). Cổng §7 đo trên đường phân trang đó.
+- Số RAM trong RESULTS.md đo bằng RSS nên cao hơn thực tế khoảng 3 lần (§7); đo lại bằng PSS ở ES-E01.
+- Chưa đo: chạy dài hơn 40 s, host thật có phiên lớn, bản đã đóng gói, scale khác 1,25, cách lùi XWayland.
+
+## 9. Thay đổi cần ở host
+
+Spike chỉ đề xuất, không sửa host. Chi tiết ở [host API §6.1](/dev-kit/core-harness/host-api#61-giới-hạn-luồng-cho-client-desktop-v025).
+
+| Thay đổi | Mức | Bằng chứng |
+| --- | --- | --- |
+| `SendMaxBytes` cho stream `Subscribe` (HA-07), 4 MiB lúc đầu rồi tối ưu dần theo số đo | Bắt buộc trước cổng E1 | Một message 20 MB làm proxy tăng khoảng 80 MiB |
+| `stream.Send` bị chặn không giữ khoá của lõi (HA-08) | Bắt buộc trước cổng E1 | B dựa vào flow control của HTTP/2 để giữ host lại |
+| `content_json` của item tải lười | Nên làm | 20 MB mất 201–405 ms để tới và khoảng 45 ms để parse |
+| Topic ngoài transcript chuyển từ JSON sang proto | Nên làm | Lập luận thiết kế; chưa có số đo đầu-cuối |
+| Delta mang phần tăng thay cho bản hiển thị đầy đủ | **Không làm** | Spike thấy khuếch đại khoảng 20 lần, nhưng [transcript §5](/dev-kit/core-harness/transcript#5-stream-và-cập-nhật) cố ý chốt delta là bản đầy đủ để hub gộp và bỏ delta trung gian an toàn; kích thước đã bị chặn bởi giới hạn hiển thị, host đã gộp delta, và B-lead vẫn đạt cổng |
+
+## 10. Lộ trình chuyển
+
+| Cổng | Nội dung | Đóng khi |
+| --- | --- | --- |
+| **E0 Nền** | `desktop/` với shell, `hostlink` và transport §4, kiểm tin cậy socket, hardening §5, kit nền trên Base UI, build và gói `.deb`, CI; hai thay đổi bắt buộc của host (§9) | ES-E01 đến ES-E06 đạt |
+| **E1 Ngang bằng** | Port theo thứ tự: khung app (rail, sidebar, lưới slot, nhiều cửa sổ) → transcript và composer → hộp duyệt → account và quota → vault và kho secret → bảng đội → hộp thoại workspace và cài đặt → failure UX | Mọi evidence DA-E của desktop app chạy lại trên Electron và đạt (ES-E07) |
+| **E2 Thay thế** | Kiểm bộ gõ (DA-E02); gỡ `ui/` và module Go của Gio | DA-E02 đạt; app Electron là client mặc định |
+
+Module giai đoạn B ([activation §7.1](/dev-kit/core-harness/activation)) làm thẳng trên Electron sau E1. Task hub và module contract có thể bắt đầu song song với E1 khi khung app đã xong.
+
+## 11. Evidence
+
+| ID | Nội dung |
+| --- | --- |
+| **ES-E01** | Ngưỡng §7 đạt khi đầy tải trên máy Ubuntu của chủ dự án; RAM đo bằng PSS; ghi cấu hình máy và bản ghi chạy |
+| **ES-E02** | Transport: allowlist chặn `Hello`, `Shutdown` và method ngoài danh sách; port chỉ tới main frame `app://app/`; port mới thu hồi port cũ; `hostlink` từ chối socket sai owner, sai mode hoặc sai uid của peer |
+| **ES-E03** | Backpressure: lũ 300 MB với renderer tiêu thụ chậm giữ đệm ở `hostlink` ≤ 16 MiB, RAM phẳng, nhập liệu ≤ 100 ms |
+| **ES-E04** | Mất kết nối: kill host giữa stream, nối lại bằng cursor; không mất, không trùng, không coi đứt kết nối là kết thúc bình thường |
+| **ES-E05** | Gói `.deb` cài và chạy được với sandbox bật trên Ubuntu có `apparmor_restrict_unprivileged_userns=1`, không có `--no-sandbox` |
+| **ES-E06** | Hardening: test khẳng định sandbox, context isolation, CSP, Fuses, chặn điều hướng và cửa sổ mới; CI cài bằng lockfile đóng băng, script cài đặt chỉ chạy cho `electron` |
+| **ES-E07** | Ngang bằng: mọi evidence DA-E của desktop app, trừ DA-E01 (thay bằng ES-E01) và DA-E02 (cổng E2), có test hoặc golden shot sáng và tối trên Electron (Playwright) |
+
+## 12. Phụ thuộc
+
+H-42 ([host API](/dev-kit/core-harness/host-api)), H-33 ([desktop app](/dev-kit/core-harness/desktop-app)), H-51 ([UI kit](/dev-kit/core-harness/ui-kit)), H-48 ([transcript](/dev-kit/core-harness/transcript)).

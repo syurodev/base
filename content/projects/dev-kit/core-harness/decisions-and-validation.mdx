@@ -336,6 +336,37 @@ Native runtime không nằm trên đường này. Còn các bước trên là nh
 - Native runtime và CLI/TUI lùi lại. Thiết kế đã chốt của chúng nằm chờ và có thể phải xem lại khi tới giai đoạn C.
 - Registry evidence trong repo Fugue (`docs/verification.md`) vẫn ghi "stage B" cho các mục native; nó được đổi ở một PR riêng của repo đó.
 
+## D-35 — Client desktop chạy trên Electron thay cho Gio
+
+**Lựa chọn (chủ dự án, 2026-12-01; trang thiết kế duyệt ở base-doc PR #80):**
+
+- Client desktop chuyển từ Gio sang **Electron**, trong `desktop/` của repo Fugue; app Gio ở `ui/` đóng băng (chỉ sửa lỗi chặn việc dùng hằng ngày) và được gỡ ở cổng E2. Chi tiết ở [desktop shell](/dev-kit/core-harness/desktop-shell) (H-44).
+- Đường nối host: một utility process giữ kết nối tới socket, nối thẳng tới renderer bằng `MessagePort`, chuyển frame thô, có backpressure theo credit; process main không nằm trên đường dữ liệu. Chọn theo số đo của spike transport (Fugue PR #304).
+- Stack:
+  - React 19, TanStack Query, Zustand, protobuf-es và connect-es;
+  - kit kiểu shadcn trên **Base UI** và Tailwind v4, copy vào repo và chỉ import qua kit;
+  - **Bun**, electron-vite, electron-builder, gói `.deb`.
+- Ngân sách RAM khi đầy tải **≤ 1 GB, đo bằng PSS**.
+- Gõ tiếng Việt (DA-06) vẫn là điều kiện phát hành; kiểm hoãn tới trước cổng E2.
+- Gio đóng băng ngay từ 2026-12-01. Giới hạn message của stream `Subscribe` là 4 MiB lúc đầu và được tối ưu dần theo số đo.
+
+Quyết định này thay H-33 và A-06 v0.14 ở phần toolkit (Gio), lấy lại H-44 và giữ D-30, D-31.
+
+**Lý do:**
+
+- Gio buộc phải tự làm những thứ nền tảng: renderer markdown, lớp nổi, focus, bóng, kéo thả, clipboard ảnh. Riêng phạm vi giai đoạn A đã khoảng 68.000 dòng UI.
+- Module giai đoạn B cần terminal, diff, xem code và bảng dữ liệu. Trên web các thứ này có sẵn; trên Gio mỗi thứ là một dự án.
+- Agent viết React tốt hơn Gio rõ rệt.
+- Lý do chọn Gio trước đây là lag của webview trên Linux. D-31 đã chỉ ra thủ phạm là WebKitGTK, không phải Chromium.
+
+**Chi phí chấp nhận:**
+
+- Viết lại toàn bộ client.
+- App nặng hơn.
+- Thêm chuỗi cung ứng npm.
+- Sandbox của Chromium trên Ubuntu cần SUID hoặc profile AppArmor.
+- Gõ tiếng Việt trên Wayland chưa được kiểm.
+
 ## So sánh với các harness bên ngoài
 
 Phần này chỉ giữ các điểm thiết kế của Fugue rút ra khi đối chiếu với cách làm phổ biến của harness agent; không phải đánh giá hệ sinh thái nào.
