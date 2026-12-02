@@ -31,6 +31,7 @@
     "cli",
     "desktop-app",
     "desktop-shell",
+    "desktop-renderer",
     "ui-kit",
     "activation",
     "decisions-and-validation",

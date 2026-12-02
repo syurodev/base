@@ -12,6 +12,7 @@ Trạng thái: **v0.2 (2026-12-01)**: ES-05 thay kiểm uid của peer bằng ki
 - Client desktop duy nhất của Fugue chạy trên **Electron**, trong thư mục `desktop/` của repo Fugue, thay cho app Gio ở `ui/`.
 - Host không đổi: vẫn là `fugue serve` với [Host API](/dev-kit/core-harness/host-api) (Connect, protobuf, unix socket h2c). App không có logic nghiệp vụ (CL-03).
 - Trang này nói **chạy trên gì và nối thế nào**. Màn hình nào, hành vi ra sao vẫn ở [desktop app](/dev-kit/core-harness/desktop-app) và [UI kit](/dev-kit/core-harness/ui-kit).
+- Cách tổ chức code và DOM trong renderer (thư mục, chiều import, hợp đồng slot, lớp nổi, phím tắt) ở [renderer](/dev-kit/core-harness/desktop-renderer) (H-60).
 
 Ngoài phạm vi: Windows, ký gói và auto-update, điện thoại, web.
 
