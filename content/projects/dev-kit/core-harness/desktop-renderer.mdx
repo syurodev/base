@@ -5,7 +5,7 @@ description: "H-60 — luật tổ chức renderer Electron của Fugue: thư m�
 
 # Renderer: cấu trúc code và DOM
 
-Trạng thái: **v0.2 (2026-12-02), chủ dự án duyệt 2026-12-02 (base-doc PR #84)**: thêm ER-13 (markdown có link và ảnh thật) và ER-14 (component có sẵn trong registry shadcn thì dùng, không tự làm), đóng mục liên kết ở §13; Fugue FUG-143, FUG-144. **v0.1 (2026-12-02), chủ dự án duyệt 2026-12-02 (base-doc PR #83)**, Fugue FUG-153. Trang này đi sau [desktop shell](/dev-kit/core-harness/desktop-shell) (H-44) và dùng kit của [UI kit](/dev-kit/core-harness/ui-kit) (H-51).
+Trạng thái: **v0.3 (2026-12-02), đề xuất**: §10.1 thêm ảnh trên máy qua host (FUG-156) và chặn ảnh remote trỏ vào mạng nội bộ (FUG-154). **v0.2 (2026-12-02), chủ dự án duyệt 2026-12-02 (base-doc PR #84)**: thêm ER-13 (markdown có link và ảnh thật) và ER-14 (component có sẵn trong registry shadcn thì dùng, không tự làm), đóng mục liên kết ở §13; Fugue FUG-143, FUG-144. **v0.1 (2026-12-02), chủ dự án duyệt 2026-12-02 (base-doc PR #83)**, Fugue FUG-153. Trang này đi sau [desktop shell](/dev-kit/core-harness/desktop-shell) (H-44) và dùng kit của [UI kit](/dev-kit/core-harness/ui-kit) (H-51).
 
 ## 1. Phạm vi
 
@@ -222,7 +222,8 @@ Chủ dự án chọn hiện link và ảnh thật trong markdown (2026-12-02). 
 - Renderer là Streamdown, dùng một chỗ trong module session (hoặc trong `kit/` khi module thứ hai cần) và giữ cách parse lại chỉ block đang stream (DA-03).
 - **Tắt HTML thô**: không plugin parse HTML thô. `<script>`, `<iframe>`, `<img onerror>` hay mọi thẻ HTML trong nội dung hiện thành chữ hoặc bị bỏ, không thành phần tử. Bộ lọc sanitize và harden luôn bật.
 - **Link**: chỉ `https:`, `http:` và `mailto:`; scheme khác (`javascript:`, `file:`, `app:`, scheme riêng) hiện thành chữ, không bấm được. Link có `target="_blank"` và `rel="noopener noreferrer"`. Bấm link thì main process mở bằng trình duyệt của hệ điều hành (ES-04); cửa sổ app không bao giờ điều hướng.
-- **Ảnh**: chỉ `https:`; không `http:`, `file:`, `data:`. Ảnh có `loading="lazy"`, `referrerpolicy="no-referrer"`, rộng tối đa bằng cột đọc; ảnh lỗi hiện chữ `alt`. Ảnh tải xong giữ nguyên dòng đang nhìn (DA §5.4). Đánh đổi chủ dự án đã chấp nhận: tải ảnh lộ IP của máy cho server chứa ảnh.
+- **Ảnh**: ảnh remote chỉ `https:`; không `http:` hay `data:`; không host loopback hay mạng nội bộ (FUG-154). Ảnh có `loading="lazy"`, `referrerpolicy="no-referrer"`, rộng tối đa bằng cột đọc; ảnh lỗi hiện chữ `alt`. Ảnh tải xong giữ nguyên dòng đang nhìn (DA §5.4). Đánh đổi chủ dự án đã chấp nhận: tải ảnh lộ IP của máy cho server chứa ảnh.
+- **Ảnh trên máy (v0.3 đề xuất, FUG-156)**: đường dẫn tương đối, đường dẫn tuyệt đối và `file:` không bao giờ thành `src` trực tiếp. Renderer gọi `ReadLocalImage` qua `data/` ([host API](/dev-kit/core-harness/host-api) §5.4) với workspace và root của phiên, tạo `blob:` URL từ bytes nhận về, thu hồi URL khi unmount. Host từ chối thì hiện chữ alt kèm đường dẫn rút gọn. Chỉ ảnh trong root của workspace và ảnh trong thư mục tạm thuộc user hiện được.
 - **Khối code**: plugin tô màu, công thức và sơ đồ của Streamdown không bật. Code fence đi qua khung code-block của kit với token từ Shiki trong Worker; bundle chính không chứa Shiki.
 
 ### 10.2 Component từ registry shadcn (v0.2, ER-14)
