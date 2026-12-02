@@ -109,7 +109,7 @@ Bảng chi tiết theo version ghim nằm trong fixture conformance ([vendor run
 
 | RPC hoặc topic | Nội dung |
 | --- | --- |
-| `TranscriptPage(session, before_seq?, limit)` | Trang item theo `seq` lúc tạo, mặc định 200 item, mới nhất trước. Cập nhật không đổi vị trí của item. Mỗi item là bản hiển thị (§7) ở revision mới nhất. Response có thêm `has_more` (2026-12-02, đề xuất, chờ chủ dự án duyệt, Fugue FUG-152): `true` khi còn item cũ hơn trang này. Host đọc `limit + 1` dòng, trả đúng `limit` item mới nhất của cửa sổ và đặt `has_more` khi dòng dư tồn tại, nên client dừng ở trang cũ nhất mà không gửi request trả về rỗng. Field chỉ thêm: client cũ bỏ qua nó |
+| `TranscriptPage(session, before_seq?, limit)` | Trang item theo `seq` lúc tạo, mặc định 200 item, mới nhất trước. Cập nhật không đổi vị trí của item. Mỗi item là bản hiển thị (§7) ở revision mới nhất. Response có thêm `has_more` (2026-12-02, chủ dự án đã duyệt, Fugue FUG-152): `true` khi còn item cũ hơn trang này. Host đọc `limit + 1` dòng, trả đúng `limit` item mới nhất của cửa sổ và đặt `has_more` khi dòng dư tồn tại, nên client dừng ở trang cũ nhất mà không gửi request trả về rỗng. Field chỉ thêm: client cũ bỏ qua nó |
 | `TranscriptItem(item_id)` | Một item ở revision mới nhất với nội dung đầy đủ đã lưu (output, diff), đã redact |
 | Topic `transcript:<session>` | Event bền: tạo và cập nhật item |
 | Topic `transcript-delta:<session>` | Delta tạm (§5) |
