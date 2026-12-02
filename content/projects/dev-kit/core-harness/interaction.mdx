@@ -240,6 +240,8 @@ Mã lỗi công khai mới: `interaction.not_found`, `interaction.already_answer
 | Câu hỏi (`prompt`) | 8 KiB |
 | `body` của kind `question` | 8 KiB; `confirm` và `select` không được mang `body` |
 | Câu trả lời | 16 KiB |
+| Giá trị `secret` của một câu trả lời | 64 KiB |
+| Một request của `InteractionService` trên dây (2026-12-02, đề xuất, chờ chủ dự án duyệt, Fugue FUG-152) | 128 KiB: một giá trị `secret` tối đa 64 KiB cộng bốn câu trả lời văn bản tối đa 16 KiB, kèm id và danh sách option. Vượt thì host từ chối trước khi vào service. Allowlist của app ([desktop shell](/dev-kit/core-harness/desktop-shell) ES-05) đặt cùng con số cho `Answer` |
 | Lời nhắn khi `denied` | 4 KiB |
 | Số option | ≤ 20 |
 | Request đang chờ | ≤ 1 mỗi session (tool frontier tuần tự); ≤ 64 mỗi host |
