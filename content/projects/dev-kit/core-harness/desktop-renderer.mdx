@@ -230,6 +230,7 @@ Chủ dự án chọn hiện link và ảnh thật trong markdown (2026-12-02). 
 - `desktop/components.json` dùng style `base-nova` và trỏ về `@/kit`. Kiểm bằng `bunx shadcn@latest view <tên>`, thêm bằng `bunx shadcn@latest add <tên>`. Gói npm mà CLI kéo theo phải qua luật phụ thuộc của [desktop shell](/dev-kit/core-harness/desktop-shell) §6.
 - Thêm component mới bằng CLI là đúng luật ES-07; điều ES-07 cấm là chạy lại CLI ghi đè component đã sửa.
 - Nhiều mẫu cho giao diện agent là cách ghép, không phải registry item. Khối có sẵn (2026-12-02): `trace` (+`collapsible`) cho plan, tool call và nhóm "Worked for …"; `message` và `bubble` cho khung một lượt; `code-block` (chỉ phần khung); `questionnaire` cho câu hỏi của agent; `marker`.
+- Composer theo cách ghép Prompt Input: `form` > `input-group` + `textarea`, addon `block-end` chứa nút đính kèm, các chip (model, permission mode, workspace) và nút gửi; addon `block-start` dành cho hàng file đính kèm (`attachment`). Chip model và mode là menu radio của kit. Phần Fugue thêm lên trên: không gửi khi đang gõ bằng bộ gõ (`isComposing`), tự giãn tới chiều cao tối đa, lịch sử prompt, nháp theo phiên, nút dừng khi lượt đang chạy.
 - Ngoại lệ đã chốt, phải ghi trong PR:
 
 | Không dùng | Lý do | Dùng thay |
