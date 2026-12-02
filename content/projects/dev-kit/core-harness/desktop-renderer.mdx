@@ -1,0 +1,250 @@
+---
+title: "Renderer: cấu trúc code và DOM"
+description: "H-60 — luật tổ chức renderer Electron của Fugue: thư mục, chiều import, cây DOM của cửa sổ, hợp đồng giữa khung app và module trong slot, lớp nổi, focus và phím tắt, thuộc tính DOM, style, và các test khoá những luật này."
+---
+
+# Renderer: cấu trúc code và DOM
+
+Trạng thái: **v0.1 (2026-12-02), chủ dự án duyệt 2026-12-02 (base-doc PR #83)**, Fugue FUG-153. Trang này đi sau [desktop shell](/dev-kit/core-harness/desktop-shell) (H-44) và dùng kit của [UI kit](/dev-kit/core-harness/ui-kit) (H-51).
+
+## 1. Phạm vi
+
+- Mọi thứ dưới `desktop/src/renderer/` của repo Fugue, và cách renderer dùng `desktop/src/kit/`.
+- Mục tiêu: nhiều agent làm song song các module của cổng E1 và giai đoạn B mà vẫn ra một app. Mọi module có cùng khung DOM, cùng đường lấy dữ liệu, cùng cách hiện trạng thái và cùng cách nhận phím.
+- Trang này là nguồn sự thật. `desktop/src/kit/LAYOUT_CONTRACT.md` trong repo Fugue chỉ là bản tóm tắt cho người viết code và phải khớp trang này; chỗ nào lệch thì trang này thắng.
+
+Ngoài phạm vi: token và đặc tả từng component ([UI kit](/dev-kit/core-harness/ui-kit)), màn hình và hành vi ([desktop app](/dev-kit/core-harness/desktop-app)), process, transport và bảo mật ([desktop shell](/dev-kit/core-harness/desktop-shell)).
+
+## 2. Quyết định
+
+| ID | Quyết định |
+| --- | --- |
+| ER-01 | **Thư mục cố định** (§3): `frame/` là khung app, `modules/<kind>/` là một loại slot, `slot/` là hợp đồng giữa hai bên, `data/` là lớp dữ liệu host duy nhất, `rpc/` là transport |
+| ER-02 | **Chiều import một chiều** (§4). Module không import module khác, không import `frame/`, `rpc/` hay `gen/`. Khung chỉ biết module qua `modules/registry.ts` |
+| ER-03 | **Một cây DOM chung cho cửa sổ** (§5): mỗi cửa sổ có đúng một `main`, một `nav` và một `aside`. Module không thêm landmark cấp trang |
+| ER-04 | **Mỗi slot là đúng một `SlotContainer`, do module dựng ở gốc của nó.** Phần chrome của slot (tiêu đề, nút chia, phóng to, đóng, trạng thái active) do khung cấp qua `useSlotChrome()`; module không tự vẽ viền, bo góc hay header của slot (§6) |
+| ER-05 | **Trạng thái tải, lỗi và rỗng của slot** đi qua prop `loading`, `error` và `onRetry`, `empty` và `emptyProps` của `SlotContainer`, không tự vẽ placeholder (§6.3) |
+| ER-06 | **Dữ liệu host chỉ qua hook của `data/`** (FUG-152). State của view nằm trong component hoặc store riêng của module, không ghi vào live store (§6.4) |
+| ER-07 | **Phóng to một slot không unmount slot khác**: chúng vẫn mount với `hidden` và `inert`. Đóng slot thì unmount; thứ cần sống qua lúc đóng phải nằm ở host (§6.5) |
+| ER-08 | **Lớp nổi chỉ qua kit**, portal vào `body`, theo thang lớp có tên (§7). Renderer không gọi `createPortal` và không đặt `z-*` thô |
+| ER-09 | **Phím tắt**: phím toàn cục đăng ký một chỗ ở khung; phím của module đăng ký qua `useSlotShortcut()` và chỉ chạy khi slot đang active. Không lắng nghe `keydown` trên `window` ngoài khung. Không xử lý phím khi đang gõ dở bằng bộ gõ (§8) |
+| ER-10 | **Thuộc tính DOM theo quy ước** (§9): `data-part` cho phần cấu trúc, `data-testid` chỉ ở điểm vào của test, ngữ nghĩa bằng role và `aria-*` thật |
+| ER-11 | **Style chỉ bằng Tailwind và token** (§10). Không màu thô, không `dangerouslySetInnerHTML`, `style` chỉ cho toạ độ ảo hoá và biến CSS đo được |
+| ER-12 | **Luật được khoá bằng test và lint** (§11), không chỉ bằng chữ |
+
+## 3. Thư mục
+
+```text
+desktop/src/
+  kit/                    component dùng chung (UI kit lớp 1); không biết gì về renderer
+  renderer/
+    App.tsx, main.tsx     gốc: provider (HostDataProvider), AppFrame
+    frame/                khung: title bar, rail, sidebar, lưới slot, chrome của slot, keymap toàn cục
+    slot/                 hợp đồng khung ↔ module: kiểu, useSlotChrome, useSlotActions, useSlotShortcut
+    modules/
+      registry.ts         SlotKind → SlotModule; nơi duy nhất khung nhìn thấy module
+      <kind>/             một loại slot: session, inbox, tasks, accounts, vault, settings, team, empty…
+        index.ts          export duy nhất ra ngoài: SlotModule của loại này
+        <Kind>Slot.tsx    component gốc, dựng SlotContainer
+        …                 component con, view store (viewStore.ts) và test của riêng module
+    data/                 lớp dữ liệu host (FUG-152): hook, live store, view model
+    rpc/                  transport MessagePort và Worker
+  shared/, gen/, testing/ như hiện có
+```
+
+- Tên thư mục module là `SlotKind` viết thường. Một module lớn được chia thư mục con bên trong nó; không đặt file của module ở `frame/` hay `kit/`.
+- Component dùng được cho từ hai module trở lên và không phụ thuộc dữ liệu host thì chuyển vào `kit/` theo luật của UI kit. Không có thư mục `common/` hay `shared/` trong renderer.
+
+## 4. Chiều import
+
+| Từ | Được import | Không được import |
+| --- | --- | --- |
+| `kit/` | thư viện UI (Base UI chỉ ở đây), `kit/` | mọi thứ trong `renderer/`, `gen/` |
+| `modules/<kind>/` | `kit/`, `slot/`, `data/` (qua `index.ts`), file trong chính module | module khác, `frame/`, `rpc/`, `gen/`, `shared/`, Base UI |
+| `frame/` | `kit/`, `slot/`, `data/`, `modules/registry.ts` | file bên trong một module |
+| `slot/` | `kit/` (kiểu) | `frame/`, `modules/`, `data/` |
+| `data/` | `rpc/`, `gen/`, `shared/` | `frame/`, `modules/`, `slot/`, component React của kit |
+
+Module cần mở một slot khác (ví dụ từ hộp duyệt nhảy sang phiên) thì gọi `useSlotActions()`, không import khung.
+
+## 5. Cây DOM của cửa sổ
+
+Cây dưới đây là cây đang có từ FUG-142, ghi lại thành luật. Phần `[…]` là thuộc tính bắt buộc.
+
+```text
+body
+  div#root
+    div[data-part=app-shell]                                AppShell (kit)
+      div[data-part=app-shell-titlebar]                     TitleBar: vùng kéo cửa sổ
+      div[data-part=app-shell-banner]?                      banner cấp app: mất kết nối host, host khởi động lại
+      div[data-part=app-shell-body]
+        div[data-part=app-shell-rail]
+          nav[aria-label="Primary rail"]                    LeftRail
+        div[data-part=app-shell-content]
+          div[data-part=app-shell-sidebar]
+            aside[data-part=sidebar-shell][aria-label]      Sidebar
+          main[data-part=app-shell-main]
+            div[data-part=slot-grid][data-preset]
+              div[data-part=slot-grid-column]
+                section[data-part=slot-container]           SlotContainer, gốc của module
+                       [aria-label][data-slot-active][data-testid=slot-<paneId>]
+                  header[data-part=slot-header]             chrome của khung: h2 tiêu đề, headerExtras của module, nút của khung
+                  div[data-part=slot-banner]?               banner của module
+                  div[data-part=slot-body]                  nội dung module
+                  footer[data-part=slot-footer]?            footer của module (composer)
+  …portal của lớp nổi (§7)
+```
+
+- Mỗi cửa sổ có đúng một `main`, một `nav`, một `aside`. Trong slot, module dùng `section`, `article`, `ul`/`li`, `form`; không dùng `main`, `nav`, `aside` hay `header` cấp trang.
+- Thứ bậc tiêu đề: tiêu đề slot là `h2` (khung vẽ); tiêu đề bên trong module bắt đầu từ `h3`. `EmptyState` của kit đã dùng `h3`.
+- Thứ tự Tab theo thứ tự DOM: rail → sidebar → các slot theo cột rồi theo hàng → trong slot: header → banner → body → footer. Không dùng `tabIndex` dương.
+
+## 6. Hợp đồng slot
+
+### 6.1 Khung cấp gì, module cấp gì
+
+| Phần | Ai làm |
+| --- | --- |
+| Viền, bo góc, nền, khoảng cách 4px giữa các slot | kit (`SlotContainer`, `SlotGrid`) |
+| Header: icon, `h2` tiêu đề, nhãn loại, nút chia, phóng to, menu sắp xếp, đóng | khung, qua `useSlotChrome()` |
+| Nút riêng của module trên header | module, qua prop `headerExtras`; nằm giữa tiêu đề và nút của khung |
+| Banner, body, footer, `layout`, `scroll` | module |
+| Trạng thái tải, lỗi, rỗng | module, qua prop của `SlotContainer` |
+| Trạng thái active, focus vào slot | khung (`data-slot-active`), qua `chrome` |
+
+### 6.2 Kiểu và cách dùng
+
+```ts
+// renderer/slot/types.ts
+export interface SlotModule {
+  readonly kind: SlotKind;
+  readonly label: string;                       // nhãn loại trên header
+  readonly icon: ComponentType<{ className?: string }>;
+  readonly Slot: ComponentType<SlotProps>;      // gốc là đúng một SlotContainer
+}
+export interface SlotProps {
+  readonly pane: SlotPane;
+}
+```
+
+```tsx
+// renderer/modules/inbox/InboxSlot.tsx
+export function InboxSlot({ pane }: SlotProps) {
+  const chrome = useSlotChrome();
+  const { items, isLoading, error, refetch } = usePendingInteractions();
+  return (
+    <SlotContainer
+      chrome={chrome}
+      layout="full"
+      scroll="virtual"
+      loading={isLoading}
+      error={error?.message ?? null}
+      onRetry={refetch}
+      empty={items.length === 0}
+      emptyProps={{ title: "No pending requests" }}
+    >
+      <InboxList items={items} />
+    </SlotContainer>
+  );
+}
+```
+
+- `chrome` là prop bắt buộc của `SlotContainer`, thay cho các prop rời `header`, `ariaLabel`, `testId`, `activeAttr`, `onMouseDown`. Module không sửa nội dung của `chrome`.
+- Khung dựng mỗi slot bằng `SLOT_MODULES[pane.kind].Slot`, bọc trong provider của chrome, với `key` là `${pane.id}:${pane.kind}`. Đổi loại slot là mount lại từ đầu.
+- Slot trống cũng là một module (`modules/empty/`), dùng `useSlotActions()` để gắn phiên hoặc panel vào slot.
+
+### 6.3 Trạng thái của slot
+
+- Lần đọc đầu chưa xong → `loading`. Lỗi đọc → `error` kèm `onRetry` khi thử lại được. Không có dữ liệu → `empty` kèm `emptyProps` theo [UI kit §4.3](/dev-kit/core-harness/ui-kit).
+- Trạng thái của một phần nhỏ trong slot (một dòng đang tải thêm, một item lỗi) vẽ tại chỗ bằng component của kit (`Spinner`, `Banner`), không thay cả slot.
+- Danh sách dài hoặc đang stream dùng `scroll="virtual"` với `VirtualList`: một slot chỉ có một vùng cuộn. Không lồng `VirtualList` trong `ScrollArea`.
+
+### 6.4 Dữ liệu và state
+
+- Dữ liệu host chỉ lấy qua hook export từ `data/index.ts` (`useTranscript`, `usePendingInteractions`, `useAnswerInteraction`…). Module không tạo client Connect, không gọi `rpc/`, không đọc `gen/`. Hook mới cho module mới được thêm vào `data/` trong cùng PR.
+- State của view (dòng đang chọn, khối đang mở, bộ lọc) nằm trong `useState` hoặc trong `modules/<kind>/viewStore.ts` (Zustand). Không ghi state của view vào live store, không chép dữ liệu host vào view store.
+- Component của một dòng nhận item qua props và không subscribe cả store. Dữ liệu stream (delta của transcript) đi qua live store theo item, để chỉ dòng đang stream vẽ lại.
+
+### 6.5 Slot ẩn, đóng và nhiều cửa sổ
+
+- Khi một slot được phóng to, các slot khác vẫn mount nhưng mang `hidden` và `inert`: giữ vị trí cuộn, bản nháp và subscription; không nhận focus hay phím.
+- Đóng slot thì unmount. Thứ phải sống qua lúc đóng (bản nháp của composer, desktop app §5.7) nằm ở host.
+- Mỗi cửa sổ là một renderer riêng (ES-10); hai cửa sổ không chia state của view. Bố cục slot lưu ở host theo DA-10.
+
+## 7. Lớp nổi
+
+Menu, popover, select, tooltip, dialog và toast chỉ dùng component của kit. Base UI portal chúng vào `body`; renderer không gọi `createPortal` và không tự làm lớp `fixed` hay `absolute` tràn ra ngoài slot.
+
+Thứ tự chồng lớp là token của kit; renderer chỉ được dùng `z-sticky`, còn lại thuộc về kit:
+
+| Token | Giá trị | Dùng cho |
+| --- | --- | --- |
+| `--layer-sticky` | 10 | phần dính trong slot: header dính của danh sách, nút "Latest" |
+| `--layer-backdrop` | 40 | nền mờ của dialog |
+| `--layer-popup` | 50 | dialog, menu, popover, select |
+| `--layer-toast` | 60 | toast |
+| `--layer-tooltip` | 70 | tooltip, kể cả tooltip trong dialog |
+
+- Dialog giữ focus bên trong và trả focus về nơi mở khi đóng (Base UI làm sẵn). Escape đóng lớp nổi trên cùng trước ([UI kit §7](/dev-kit/core-harness/ui-kit)).
+- Lớp nổi mở từ một slot đóng theo khi slot đó bị ẩn hoặc unmount.
+
+## 8. Focus và phím tắt
+
+- Slot thành active khi bấm chuột (`pointerdown`) hoặc khi focus đi vào nó (`focusin`), để người dùng chỉ dùng bàn phím vẫn chuyển được slot. Chỉ một slot active trong một cửa sổ.
+- Phím toàn cục ([UI kit §7](/dev-kit/core-harness/ui-kit)) đăng ký một chỗ trong khung; khung quy đổi Ctrl và Cmd một lần.
+- Phím của module đăng ký bằng `useSlotShortcut(keys, handler, options)`. Phím chỉ chạy khi slot đang active, không có lớp nổi nào mở, và focus không ở ô nhập chữ trừ khi `options.inTextInput` cho phép.
+- Không xử lý phím khi `event.isComposing` là `true`: Telex và VNI trên IBus đang dựng chữ (DA-06, ES-11).
+- Ngoài khung, không gọi `addEventListener("keydown")` trên `window` hay `document`.
+
+## 9. Thuộc tính DOM và test
+
+- `data-part`: tên phần cấu trúc, viết kebab-case. Phần của kit và khung giữ tên ở §5. Phần của module bắt đầu bằng loại module: `inbox-row`, `transcript-item`. CSS ngoài kit không chọn theo `data-part`; nó dành cho test và gỡ lỗi.
+- Thuộc tính trạng thái do Fugue tự đặt mang giá trị chuỗi (`data-slot-active="true"`). Trạng thái có nghĩa với công nghệ hỗ trợ thì dùng `aria-*` thật (`aria-selected`, `aria-expanded`, `aria-busy`), không đặt thêm `data-*` trùng nghĩa.
+- `data-testid` chỉ ở điểm vào của test và golden: `slot-<paneId>` (khung) và gốc của các phần quan trọng trong module (`inbox-list`, `transcript-log`). Test ưu tiên tìm theo role và tên truy cập được.
+- `id` chỉ sinh bằng `useId` để nối `aria-labelledby` và `aria-describedby`; không viết `id` cố định.
+- Danh sách có ngữ nghĩa danh sách (`ul`/`li`, hoặc `role="list"`/`listitem` khi ảo hoá). Transcript là `role="log"`; item đang stream mang `aria-busy="true"` tới khi xong.
+
+## 10. Style
+
+- Chỉ dùng class Tailwind dựa trên token của kit; ghép class bằng `cn` của kit.
+- Không màu thô (`#…`, `rgb(…)`, `hsl(…)`) trong renderer, như luật đang áp cho kit.
+- `style` chỉ cho toạ độ ảo hoá (`height`, `transform`) và biến CSS mang kích thước đo được, theo CSP `style-src 'self'` (ES-04).
+- Không thêm file `.css` mới. Ngoại lệ có sẵn: `kit/tokens.css` và `frame/frame.css` (vùng kéo cửa sổ).
+- Không `dangerouslySetInnerHTML`, không gán `innerHTML`. Markdown dựng thành phần tử React; Shiki trong Worker trả token, renderer dựng `span`, không nhận HTML.
+- Nội dung từ host là dữ liệu không tin cậy: hiện dưới dạng text.
+
+## 11. Test khoá luật
+
+| Test | Khoá |
+| --- | --- |
+| Chiều import (`renderer/structure.test.ts`) | bảng §4: đọc import của mọi file `.ts`/`.tsx` và từ chối cạnh bị cấm |
+| Ranh giới renderer (mở rộng `kit/boundary.test.ts`) | trong `renderer/`: không màu thô, không `dangerouslySetInnerHTML`/`innerHTML`, không `createPortal`, không `keydown` trên `window`/`document` ngoài `frame/`, không `z-*` ngoài `z-sticky`, không Base UI |
+| Hợp đồng slot | mỗi module trong registry, dựng với host giả: đúng một `[data-part=slot-container]`, có `slot-header` với `h2` và nút của khung |
+| Lint | `noRestrictedImports` của Biome cho các cạnh cấm khai báo được bằng mẫu đường dẫn |
+
+## 12. Thay đổi cần ở code hiện tại (FUG-153)
+
+- Thêm `renderer/slot/` và `renderer/modules/registry.ts`; chuyển kiểu `SlotKind` và `SlotPane` từ `frame/types.ts` sang `slot/`; chuyển phần giữ chỗ của từng loại ra khỏi `frame/SlotContent.tsx` vào `modules/<kind>/`.
+- `SlotContainer` nhận `chrome` bắt buộc và `headerExtras`; tiêu đề slot thành `h2`.
+- Slot active cả khi `focusin`. Khi phóng to, slot khác giữ mount với `hidden` và `inert` (hiện đang unmount).
+- Thêm token lớp ở §7 và thay `z-40`, `z-50` trong kit.
+- Thêm các test ở §11. Viết lại `kit/LAYOUT_CONTRACT.md` thành bản tóm tắt trỏ về trang này.
+
+Không đổi gì nhìn thấy được: golden sáng và tối giữ nguyên.
+
+## 13. Cần quyết định
+
+- **Giữ slot ẩn**: trang này chọn `hidden` và `inert` (§6.5) vì đơn giản và giữ subscription. `<Activity mode="hidden">` của React tiết kiệm công vẽ hơn nhưng dừng effect, nên lớp dữ liệu sẽ thả state của phiên khi slot bị ẩn. Xem lại sau khi đo PSS (ES-E01).
+- **Liên kết trong nội dung** (markdown của transcript): cần một API qua preload để mở trình duyệt ngoài, vì ES-04 chặn cửa sổ mới. Chưa có; quyết định khi làm FUG-143.
+
+## 14. Evidence
+
+| ID | Nội dung |
+| --- | --- |
+| **ER-E01** | Các test ở §11 có trong CI và đạt |
+| **ER-E02** | Golden sáng và tối của khung app không đổi sau FUG-153 |
+| **ER-E03** | Mỗi module của cổng E1 (FUG-143 tới FUG-149) nằm trong `modules/<kind>/` và qua được test hợp đồng slot |
+
+## 15. Phụ thuộc
+
+H-44 ([desktop shell](/dev-kit/core-harness/desktop-shell)), H-51 ([UI kit](/dev-kit/core-harness/ui-kit)), H-33 ([desktop app](/dev-kit/core-harness/desktop-app)).
