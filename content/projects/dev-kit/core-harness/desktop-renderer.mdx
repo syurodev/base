@@ -5,7 +5,7 @@ description: "H-60 — luật tổ chức renderer Electron của Fugue: thư m�
 
 # Renderer: cấu trúc code và DOM
 
-Trạng thái: **v0.1 (2026-12-02), chủ dự án duyệt 2026-12-02 (base-doc PR #83)**, Fugue FUG-153. Trang này đi sau [desktop shell](/dev-kit/core-harness/desktop-shell) (H-44) và dùng kit của [UI kit](/dev-kit/core-harness/ui-kit) (H-51).
+Trạng thái: **v0.2 (2026-12-02), chủ dự án quyết định 2026-12-02**: thêm ER-13 (markdown có link và ảnh thật) và ER-14 (component có sẵn trong registry shadcn thì dùng, không tự làm), đóng mục liên kết ở §13; Fugue FUG-143, FUG-144. **v0.1 (2026-12-02), chủ dự án duyệt 2026-12-02 (base-doc PR #83)**, Fugue FUG-153. Trang này đi sau [desktop shell](/dev-kit/core-harness/desktop-shell) (H-44) và dùng kit của [UI kit](/dev-kit/core-harness/ui-kit) (H-51).
 
 ## 1. Phạm vi
 
@@ -31,6 +31,8 @@ Ngoài phạm vi: token và đặc tả từng component ([UI kit](/dev-kit/core
 | ER-10 | **Thuộc tính DOM theo quy ước** (§9): `data-part` cho phần cấu trúc, `data-testid` chỉ ở điểm vào của test, ngữ nghĩa bằng role và `aria-*` thật |
 | ER-11 | **Style chỉ bằng Tailwind và token** (§10). Không màu thô, không `dangerouslySetInnerHTML`, `style` chỉ cho toạ độ ảo hoá và biến CSS đo được |
 | ER-12 | **Luật được khoá bằng test và lint** (§11), không chỉ bằng chữ |
+| ER-13 | **v0.2: markdown dùng Streamdown, link và ảnh là thật** (chủ dự án quyết định 2026-12-02, §10.1). HTML thô trong nội dung không bao giờ thành DOM. Link chỉ nhận `https:`, `http:`, `mailto:` và mở ở trình duyệt ngoài; ảnh chỉ nhận `https:`. Khối code đi qua khung code-block của kit với token từ Shiki trong Worker |
+| ER-14 | **v0.2: registry shadcn trước, tự làm sau** (chủ dự án quyết định 2026-12-02, §10.2). Cần một component thì kiểm registry (style `base-nova`) trước; có thì thêm bằng CLI vào `kit/` rồi sửa theo token. Tự làm khi registry đã có phải ghi lý do trong PR |
 
 ## 3. Thư mục
 
@@ -210,8 +212,31 @@ Thứ tự chồng lớp là token của kit; renderer chỉ được dùng `z-s
 - Không màu thô (`#…`, `rgb(…)`, `hsl(…)`) trong renderer, như luật đang áp cho kit.
 - `style` chỉ cho toạ độ ảo hoá (`height`, `transform`) và biến CSS mang kích thước đo được, theo CSP `style-src 'self'` (ES-04).
 - Không thêm file `.css` mới. Ngoại lệ có sẵn: `kit/tokens.css` và `frame/frame.css` (vùng kéo cửa sổ).
-- Không `dangerouslySetInnerHTML`, không gán `innerHTML`. Markdown dựng thành phần tử React; Shiki trong Worker trả token, renderer dựng `span`, không nhận HTML.
-- Nội dung từ host là dữ liệu không tin cậy: hiện dưới dạng text.
+- Không `dangerouslySetInnerHTML`, không gán `innerHTML`. Markdown dựng thành phần tử React (§10.1); Shiki trong Worker trả token, renderer dựng `span`, không nhận HTML.
+- Nội dung từ host là dữ liệu không tin cậy: hiện dưới dạng text, trừ markdown theo luật §10.1.
+
+### 10.1 Markdown, link và ảnh (v0.2, ER-13)
+
+Chủ dự án chọn hiện link và ảnh thật trong markdown (2026-12-02). Nội dung vẫn là dữ liệu không tin cậy, nên các luật sau là bắt buộc:
+
+- Renderer là Streamdown, dùng một chỗ trong module session (hoặc trong `kit/` khi module thứ hai cần) và giữ cách parse lại chỉ block đang stream (DA-03).
+- **Tắt HTML thô**: không plugin parse HTML thô. `<script>`, `<iframe>`, `<img onerror>` hay mọi thẻ HTML trong nội dung hiện thành chữ hoặc bị bỏ, không thành phần tử. Bộ lọc sanitize và harden luôn bật.
+- **Link**: chỉ `https:`, `http:` và `mailto:`; scheme khác (`javascript:`, `file:`, `app:`, scheme riêng) hiện thành chữ, không bấm được. Link có `target="_blank"` và `rel="noopener noreferrer"`. Bấm link thì main process mở bằng trình duyệt của hệ điều hành (ES-04); cửa sổ app không bao giờ điều hướng.
+- **Ảnh**: chỉ `https:`; không `http:`, `file:`, `data:`. Ảnh có `loading="lazy"`, `referrerpolicy="no-referrer"`, rộng tối đa bằng cột đọc; ảnh lỗi hiện chữ `alt`. Ảnh tải xong giữ nguyên dòng đang nhìn (DA §5.4). Đánh đổi chủ dự án đã chấp nhận: tải ảnh lộ IP của máy cho server chứa ảnh.
+- **Khối code**: plugin tô màu, công thức và sơ đồ của Streamdown không bật. Code fence đi qua khung code-block của kit với token từ Shiki trong Worker; bundle chính không chứa Shiki.
+
+### 10.2 Component từ registry shadcn (v0.2, ER-14)
+
+- `desktop/components.json` dùng style `base-nova` và trỏ về `@/kit`. Kiểm bằng `bunx shadcn@latest view <tên>`, thêm bằng `bunx shadcn@latest add <tên>`. Gói npm mà CLI kéo theo phải qua luật phụ thuộc của [desktop shell](/dev-kit/core-harness/desktop-shell) §6.
+- Thêm component mới bằng CLI là đúng luật ES-07; điều ES-07 cấm là chạy lại CLI ghi đè component đã sửa.
+- Nhiều mẫu cho giao diện agent là cách ghép, không phải registry item. Khối có sẵn (2026-12-02): `trace` (+`collapsible`) cho plan, tool call và nhóm "Worked for …"; `message` và `bubble` cho khung một lượt; `code-block` (chỉ phần khung); `questionnaire` cho câu hỏi của agent; `marker`.
+- Ngoại lệ đã chốt, phải ghi trong PR:
+
+| Không dùng | Lý do | Dùng thay |
+| --- | --- | --- |
+| `message-scroller` | Không ảo hoá; không qua được cổng 5.000 item và 12 hàng DOM | `kit/VirtualList` (TanStack Virtual) với luật cuộn của DA §5.4 |
+| Hook `use-highlighted-code` | Chạy Shiki trên main thread | Shiki trong Worker (DA-03) đổ token vào khung `code-block` |
+| Ô secret trong `questionnaire` | Ô secret phải write-only và xoá bytes sau khi gửi (interaction §7, F10.15) | Component riêng của module inbox, đặt làm một item trong questionnaire nếu ghép được |
 
 ## 11. Test khoá luật
 
@@ -221,6 +246,8 @@ Thứ tự chồng lớp là token của kit; renderer chỉ được dùng `z-s
 | Ranh giới renderer (mở rộng `kit/boundary.test.ts`) | trong `renderer/`: không màu thô, không `dangerouslySetInnerHTML`/`innerHTML`, không `createPortal`, không `keydown` trên `window`/`document` ngoài `frame/`, không `z-*` ngoài `z-sticky`, không Base UI |
 | Hợp đồng slot | mỗi module trong registry, dựng với host giả: đúng một `[data-part=slot-container]`, có `slot-header` với `h2` và nút của khung |
 | Lint | `noRestrictedImports` của Biome cho các cạnh cấm khai báo được bằng mẫu đường dẫn |
+| Markdown (v0.2) | HTML thô không thành phần tử; link chỉ `https:`/`http:`/`mailto:`, scheme khác không bấm được; `img` chỉ với `https:` |
+| Mở link (v0.2, `main/hardening.test.ts`) | `https:`, `http:`, `mailto:` mở ở trình duyệt ngoài; scheme khác không mở; cửa sổ không điều hướng |
 
 ## 12. Thay đổi cần ở code hiện tại (FUG-153)
 
@@ -235,7 +262,7 @@ Không đổi gì nhìn thấy được: golden sáng và tối giữ nguyên.
 ## 13. Cần quyết định
 
 - **Giữ slot ẩn**: trang này chọn `hidden` và `inert` (§6.5) vì đơn giản và giữ subscription. `<Activity mode="hidden">` của React tiết kiệm công vẽ hơn nhưng dừng effect, nên lớp dữ liệu sẽ thả state của phiên khi slot bị ẩn. Xem lại sau khi đo PSS (ES-E01).
-- **Liên kết trong nội dung** (markdown của transcript): cần một API qua preload để mở trình duyệt ngoài, vì ES-04 chặn cửa sổ mới. Chưa có; quyết định khi làm FUG-143.
+- ~~**Liên kết trong nội dung**~~: đã chốt ở v0.2 (ER-13, §10.1). Không cần API qua preload: main process mở link hợp lệ bằng trình duyệt ngoài ngay trong bộ chặn cửa sổ mới (ES-04).
 
 ## 14. Evidence
 
