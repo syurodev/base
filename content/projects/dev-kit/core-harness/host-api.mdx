@@ -7,6 +7,8 @@ description: API duy nhất giữa lõi Go của Fugue và mọi UI — cách ch
 
 Trạng thái: foundation decision v0.12. **Thiết kế đã chốt** cho H-42 (gộp H-32 read model và H-35 host khác) trong [bản đồ thiết kế](/dev-kit/core-harness/design-map), ở phạm vi giai đoạn A. Kiểm kê logic ở frontend (H-43) và shell ngoài Wails (H-44) là mảng riêng. **v0.14 đề xuất (2026-11-07)**: HA-03 đổi, thêm HA-06, module của vendor runtime ở §5.1 và principal `session` ở §7. **v0.15 đề xuất (2026-11-11)**: client kind `guard` ở §7 và đọc diff theo lượt (`TurnDiffFile`) cho [git guard](/dev-kit/core-harness/git-guard). **v0.19 (2026-11-23), đề xuất, chờ chủ dự án duyệt, Fugue FUG-37: bỏ dẫn nguồn ngoài, chỉ sửa chữ; yêu cầu không đổi.** **v0.21 (2026-11-23), chủ dự án quyết định, Fugue FUG-55:** `StartSession` vượt số phiên tối đa bị từ chối `vendor.capacity` (xem mục Lỗi), không chờ. **v0.20 (2026-11-23), đề xuất, Fugue FUG-47:** client kind `guard` (§7) thuộc hook push của git guard nên hoãn **sau giai đoạn A**; đọc diff theo lượt (`TurnDiffFile`) vẫn ở giai đoạn A.
 
+**v0.26 (2026-12-02), chủ dự án duyệt 2026-12-02 (base-doc PR #85), Fugue FUG-156:** §5.4 thêm `ReadLocalImage` để transcript hiện ảnh trên máy: ảnh trong root của workspace, và ảnh trong thư mục tạm của hệ điều hành do chính user sở hữu (chủ dự án chọn phạm vi 2026-12-02). Evidence HA-E16.
+
 **v0.25 (2026-12-01), chủ dự án duyệt 2026-12-01 (base-doc PR #80) ([D-35](/dev-kit/core-harness/decisions-and-validation)):** thêm §6.1, giới hạn luồng cho client desktop Electron ([desktop shell](/dev-kit/core-harness/desktop-shell)): `SendMaxBytes` cho `Subscribe` và gửi chậm không giữ khoá của lõi; evidence `HA-E15`.
 
 **v0.24 (2026-11-30), đề xuất, chờ chủ dự án duyệt, Fugue FUG-134:** `fugue.vendors.v1` thêm RPC `SetSessionMode` và field cộng thêm: `SessionProfile.permission_mode`, `VendorSession.permission_mode` và `pending_permission_mode`, `Capability.permission_modes`, `permission_mode_options` (tên hiển thị và cờ `auto_approves`) và `permission_mode_switch`, `VendorSession.available_permission_modes`, `permission_mode` trong payload event của topic danh sách phiên; lỗi mới `vendor.invalid_mode` (`invalid_argument`) và `vendor.mode_unsupported` (`failed_precondition`) (§5.7). Thay đổi không phá tương thích. **v0.23 (2026-11-30), chủ dự án duyệt mock, Fugue FUG-127:** `fugue.accounts.v1` thêm RPC `CheckAccounts`, field `cli`, `checked_at`, `check_failed`, `check_outcome` (`ok`, `not_installed`, `failed`, `timed_out`) cho `Account` và trạng thái `unknown`; `ListAccounts` chỉ đọc; `VendorProbe` thêm `outcome` để một CLI thiếu không làm hỏng cả `ProbeVendors`. Thay đổi không phá tương thích. **v0.22 (2026-11-24), chủ dự án duyệt (base-doc PR #44), Fugue FUG-66:** thêm §5.5 `SubmitLoginCode` cho `fugue.accounts.v1` để chuyển tiếp code đăng nhập dán từ trình duyệt vào stdin của CLI đang chạy (sửa Q-112); evidence `HA-E13`.
@@ -151,6 +153,31 @@ Thêm vào service `fugue.workspace.v1`, chỉ cho principal `local` với clien
 
 Mã lỗi công khai mới: `workspace.path_outside_root`, `workspace.file_not_found`, `workspace.file_too_large`, `workspace.not_text`.
 
+#### Ảnh trên máy trong transcript (v0.26, FUG-156)
+
+Markdown của transcript có thể trỏ tới ảnh trên máy (`![](./out.png)`, `![](/tmp/shot.png)`, `file:///…`). Đường dẫn là dữ liệu không tin cậy, nên app không tự mở; host quyết định có đọc hay không.
+
+| RPC | Input | Output | Ghi chú |
+| --- | --- | --- | --- |
+| `ReadLocalImage` | `workspace_id`, `root_name` (root để tính đường dẫn tương đối), `path` (tương đối với root, hoặc tuyệt đối) | `data` (bytes), `media_type`, `width`, `height` | Chỉ đọc, chỉ principal `local` với client kind `app`. Không cache ở host |
+
+Host chấp nhận đường dẫn khi, sau khi chuẩn hoá và giải symlink, nó thuộc **một trong hai** vùng:
+
+- **Root của workspace** `workspace_id`: cùng luật với `ReadWorkspaceFile`. Đường dẫn tuyệt đối nằm trong một root đã đăng ký thì được tính theo root đó.
+- **Thư mục tạm của hệ điều hành** của process host (`os.TempDir()` sau khi giải symlink; `/tmp` trên Linux, `$TMPDIR` trên macOS), nơi agent hay lưu ảnh chụp màn hình. Vì thư mục này dùng chung giữa các user, host thêm các điều kiện:
+  - mở file với `O_NOFOLLOW` rồi `fstat` trên chính file descriptor đó (không kiểm trước rồi mở sau): phải là file thường và **chủ sở hữu là uid của host**;
+  - không nằm trong thư mục runtime của Fugue (`fugue-<uid>` trong thư mục tạm) hay thư mục dữ liệu.
+
+Mọi đường dẫn khác bị từ chối, kể cả đường dẫn tuyệt đối ở nơi khác trong thư mục home.
+
+Nội dung:
+
+- Chỉ PNG, JPEG, GIF và WebP, nhận ra bằng magic bytes chứ không theo đuôi file. Không nhận SVG.
+- Tối đa 10 MiB một file. Mỗi chiều tối đa 16.384 px và tổng tối đa 50 megapixel, đọc từ header, không giải mã cả ảnh, để chặn ảnh nén nhỏ nhưng bung lớn trong renderer.
+- Bytes và đường dẫn không vào log, lỗi hay audit metadata.
+
+Mã lỗi công khai mới: `image.path_not_allowed`, `image.not_found`, `image.too_large`, `image.unsupported_type`.
+
 ### 5.5 Gửi code đăng nhập CLI (v0.22, đã duyệt)
 
 Thêm vào service `fugue.accounts.v1` (`AccountService`) để chuyển tiếp code đăng nhập mà user dán từ trang trình duyệt vào stdin của CLI đang chạy (sửa Q-112, FUG-66; spike xác nhận `claude auth login` nhận code qua pipe stdin thường, không cần PTY).
@@ -262,4 +289,5 @@ Không đổi:
 | **HA-E12** | Kho secret dùng chung (v0.19, F10.15): `PutSecret` niêm phong giá trị bằng `SealRecord` gắn AAD và nạp giá trị ≥ 8 byte vào `SecretRedactor` để tự động che trên transcript; `ListSecrets` hoạt động cả khi vault khoá và chỉ trả metadata; `PutSecret`/`DeleteSecret` bị từ chối khi vault khoá hoặc từ principal `session`; không có RPC nào trả lại plaintext secret qua Host API |
 | **HA-E13** | Gửi code đăng nhập (v0.22, đã duyệt): `SubmitLoginCode` chỉ nhận từ principal đã mở `login_id` và chỉ khi phiên đang chạy (kết thúc rồi trả lỗi có kiểu); từ chối chuỗi rỗng, quá 1 KiB hoặc chứa ký tự điều khiển / ngoài printable ASCII; `command_id` lặp lại trả kết quả lần đầu và không ghi stdin lần thứ hai; ghi đúng một lần vào pipe stdin và zero buffer sau khi ghi; `secretlog` xác nhận `code` không bao giờ có trong log, lỗi, audit metadata hay event |
 | **HA-E14** | Permission mode (v0.24, đề xuất, FUG-134): `SetSessionMode` từ chối mode ngoài allowlist `vendor.invalid_mode` mà không lặp lại giá trị; principal `session` bị từ chối; `command_id` lặp lại gửi một lần cho vendor; vendor không đổi được giữa phiên trả `vendor.mode_unsupported` (`failed_precondition`); `permission_mode` trên phiên chỉ đổi sau khi vendor xác nhận và event của topic mang nó; `ProbeVendors` liệt kê allowlist và loại chuyển, không có `bypassPermissions`; buf breaking xác nhận chỉ thêm |
+| **HA-E16** | Ảnh trên máy (v0.26, FUG-156): `ReadLocalImage` trả ảnh trong root và trong thư mục tạm khi file thuộc uid của host; từ chối có kiểu với đường dẫn ngoài hai vùng, `..` thoát ra ngoài, symlink trỏ ra ngoài, file trong thư mục tạm của uid khác, thư mục runtime của Fugue, SVG hoặc loại khác, file quá 10 MiB và ảnh quá kích thước |
 | **HA-E15** | Giới hạn luồng (v0.25): message của `Subscribe` vượt `SendMaxBytes` bị từ chối có kiểu, không cắt cụt; client không đọc (flow control HTTP/2 đầy) không chặn transaction, cancellation hay việc phát event cho client khác (test với goleak và một client treo); client chậm quá buffer nhận `resync_required` |
