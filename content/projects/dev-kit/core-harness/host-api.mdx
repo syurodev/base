@@ -9,7 +9,7 @@ Trạng thái: foundation decision v0.12. **Thiết kế đã chốt** cho H-42 
 
 **v0.29 (2026-12-03), đề xuất, chờ chủ dự án duyệt, Fugue FUG-170:** `ResumeSession` nhận cả phiên `closed`, không chỉ `detached`, theo điều kiện của [vendor-runtime §10.1](/dev-kit/core-harness/vendor-runtime). `VendorSession` thêm hai trường:
 
-- `close_reason` (chuỗi: `""`, `user`, `vendor_exit`, `host_stop`, … như host đã ghi);
+- `close_reason` (chuỗi đúng như host đã ghi: `""`, `user_request`, `vendor_exit`, `host_stop`, `actor_failure`);
 - `resumable` (bool): host tính từ id resume đã lưu, capability resume của vendor và stop proof khác `unknown`.
 
 Client chỉ dùng `resumable` để hiện hay ẩn nút Resume. Host vẫn kiểm lại mọi điều kiện lúc gọi. Thay đổi cộng thêm, không phá contract.
