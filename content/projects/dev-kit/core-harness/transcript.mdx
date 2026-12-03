@@ -15,7 +15,7 @@ Trạng thái: **v0.2, ngày 2026-11-08, thiết kế đã chốt khi chủ dự
 - giới hạn người quyết định `lead` và `policy`;
 - thêm TR-E07 và TR-E08.
 
-**v0.4 (2026-12-03), đề xuất, Fugue FUG-133:** TR-06 gộp event lạ lặp lại thành một notice cho mỗi loại trong một phiên (có bộ đếm; tham chiếu lần lặp lại vào log `DEBUG`), và cho phép adapter bỏ có chủ đích các event sổ sách đã biết kèm log `DEBUG`; TR-E02 cập nhật.
+**v0.4 (2026-12-03), chủ dự án duyệt 2026-12-03 (base-doc PR #88), Fugue FUG-133:** TR-06 gộp event lạ lặp lại thành một notice cho mỗi loại trong một phiên (có bộ đếm; tham chiếu lần lặp lại vào log `DEBUG`), và cho phép adapter bỏ có chủ đích các event sổ sách đã biết kèm log `DEBUG`; TR-E02 cập nhật.
 
 **v0.3 (2026-11-11), chờ duyệt**: thêm kind `turn_diff` (§3) cho diff theo lượt của [git guard](/dev-kit/core-harness/git-guard) (H-50) và mã notice `possible_secret`.
 
@@ -36,7 +36,7 @@ Ngoài phạm vi: tìm kiếm toàn văn (C), export (C), rewind và fork (H-15)
 | TR-03 | Nội dung đang stream đi qua topic **delta tạm** ([host API §6](/dev-kit/core-harness/host-api#6-event-stream)); nội dung cuối cùng ghi bền khi item được chốt. Mất delta thì client đọc lại item |
 | TR-04 | Nội dung item là **payload được bảo vệ** dưới khóa của session. Nội dung gồm text, args, output, diff, suy nghĩ, và mọi chuỗi lấy từ nội dung của vendor hay user: tiêu đề, đường dẫn, tên và mô tả do vendor đặt, tham số. Metadata chỉ gồm enum, số đếm, ID và thời điểm theo allowlist ở §3 (INV-09) |
 | TR-05 | Event gốc của vendor được giữ làm payload được bảo vệ, tham chiếu từ item, chỉ dùng để audit và chẩn đoán |
-| TR-06 | Event không nhận ra thành item `notice` loại `unsupported_event`, không bao giờ bị bỏ. **v0.4 (FUG-133, đề xuất):** mỗi phiên chỉ có **một** notice cho mỗi loại event lạ (theo `type` và `subtype`); lần lặp lại không tạo item mới mà tăng bộ đếm trên chính notice đó; notice giữ tham chiếu payload của lần đầu, còn tham chiếu của mỗi lần lặp lại được host ghi vào log `DEBUG`, nên không gì bị bỏ lặng lẽ. Event mà adapter đã biết là sổ sách thuần (không có gì cho user) được bỏ có chủ đích, kèm log `DEBUG`; chúng không còn là event lạ |
+| TR-06 | Event không nhận ra thành item `notice` loại `unsupported_event`, không bao giờ bị bỏ. **v0.4 (FUG-133):** mỗi phiên chỉ có **một** notice cho mỗi loại event lạ (theo `type` và `subtype`); lần lặp lại không tạo item mới mà tăng bộ đếm trên chính notice đó; notice giữ tham chiếu payload của lần đầu, còn tham chiếu của mỗi lần lặp lại được host ghi vào log `DEBUG`, nên không gì bị bỏ lặng lẽ. Event mà adapter đã biết là sổ sách thuần (không có gì cho user) được bỏ có chủ đích, kèm log `DEBUG`; chúng không còn là event lạ |
 | TR-07 | Text là **markdown** (CommonMark cộng bảng, gạch ngang, task list của GFM). Không render HTML thô; link hiện kèm host; ảnh từ URL không tự tải |
 | TR-08 | Mọi nội dung trong transcript là **dữ liệu không tin cậy** ([an toàn nội dung](/dev-kit/core-harness/content-safety)) |
 | TR-09 | Nội dung hoặc event gốc vượt giới hạn một payload ([storage-security §4](/dev-kit/core-harness/storage-security#4-protected-payload-và-khóa)) được lưu **phần đầu và phần cuối** vừa giới hạn. Metadata ghi cờ đã cắt và kích thước gốc. Không bao giờ bỏ cả item (§7) |
