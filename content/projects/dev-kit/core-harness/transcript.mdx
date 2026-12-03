@@ -15,6 +15,8 @@ Trạng thái: **v0.2, ngày 2026-11-08, thiết kế đã chốt khi chủ dự
 - giới hạn người quyết định `lead` và `policy`;
 - thêm TR-E07 và TR-E08.
 
+**v0.4 (2026-12-03), đề xuất, Fugue FUG-133:** TR-06 gộp event lạ lặp lại thành một notice cho mỗi loại trong một phiên (có bộ đếm và tham chiếu), và cho phép adapter bỏ có chủ đích các event sổ sách đã biết kèm log `DEBUG`; TR-E02 cập nhật.
+
 **v0.3 (2026-11-11), chờ duyệt**: thêm kind `turn_diff` (§3) cho diff theo lượt của [git guard](/dev-kit/core-harness/git-guard) (H-50) và mã notice `possible_secret`.
 
 Mảng H-48 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map). Nguồn event: [vendor runtime](/dev-kit/core-harness/vendor-runtime) (giai đoạn A) và native run (giai đoạn C). Client đọc: [desktop app](/dev-kit/core-harness/desktop-app) và [CLI](/dev-kit/core-harness/cli).
@@ -34,7 +36,7 @@ Ngoài phạm vi: tìm kiếm toàn văn (C), export (C), rewind và fork (H-15)
 | TR-03 | Nội dung đang stream đi qua topic **delta tạm** ([host API §6](/dev-kit/core-harness/host-api#6-event-stream)); nội dung cuối cùng ghi bền khi item được chốt. Mất delta thì client đọc lại item |
 | TR-04 | Nội dung item là **payload được bảo vệ** dưới khóa của session. Nội dung gồm text, args, output, diff, suy nghĩ, và mọi chuỗi lấy từ nội dung của vendor hay user: tiêu đề, đường dẫn, tên và mô tả do vendor đặt, tham số. Metadata chỉ gồm enum, số đếm, ID và thời điểm theo allowlist ở §3 (INV-09) |
 | TR-05 | Event gốc của vendor được giữ làm payload được bảo vệ, tham chiếu từ item, chỉ dùng để audit và chẩn đoán |
-| TR-06 | Event không nhận ra thành item `notice` loại `unsupported_event`, không bao giờ bị bỏ |
+| TR-06 | Event không nhận ra thành item `notice` loại `unsupported_event`, không bao giờ bị bỏ. **v0.4 (FUG-133, đề xuất):** mỗi phiên chỉ có **một** notice cho mỗi loại event lạ (theo `type` và `subtype`); lần lặp lại không tạo item mới mà tăng bộ đếm và thêm tham chiếu payload vào chính notice đó (giữ tối đa 20 tham chiếu gần nhất), và host ghi log `DEBUG`. Event mà adapter đã biết là sổ sách thuần (không có gì cho user) được bỏ có chủ đích, kèm log `DEBUG`; chúng không còn là event lạ |
 | TR-07 | Text là **markdown** (CommonMark cộng bảng, gạch ngang, task list của GFM). Không render HTML thô; link hiện kèm host; ảnh từ URL không tự tải |
 | TR-08 | Mọi nội dung trong transcript là **dữ liệu không tin cậy** ([an toàn nội dung](/dev-kit/core-harness/content-safety)) |
 | TR-09 | Nội dung hoặc event gốc vượt giới hạn một payload ([storage-security §4](/dev-kit/core-harness/storage-security#4-protected-payload-và-khóa)) được lưu **phần đầu và phần cuối** vừa giới hạn. Metadata ghi cờ đã cắt và kích thước gốc. Không bao giờ bỏ cả item (§7) |
@@ -149,7 +151,7 @@ Bản hiển thị cắt theo ranh giới ký tự UTF-8 và được dựng sau
 | ID | Nội dung |
 | --- | --- |
 | **TR-E01** | Golden cho từng vendor: fixture event gốc ra đúng chuỗi item, cùng revision |
-| **TR-E02** | Event lạ thành `notice(unsupported_event)` có tham chiếu payload gốc |
+| **TR-E02** | Event lạ thành `notice(unsupported_event)` có tham chiếu payload gốc; (FUG-133) cùng một loại lặp lại trong một phiên chỉ có một notice, bộ đếm và danh sách tham chiếu tăng theo |
 | **TR-E03** | Mất delta giữa chừng: client nối lại, nhận snapshot gồm item đang mở, item cuối cùng đúng bằng bản bền |
 | **TR-E04** | Payload của item được mã hoá; metadata không chứa nội dung (INV-09): secret đặt trong tiêu đề, đường dẫn và tên của fixture không xuất hiện ở cột metadata nào |
 | **TR-E05** | 10.000 item: `TranscriptPage` trả trang ổn định, không trùng, không hở |
