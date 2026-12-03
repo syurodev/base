@@ -7,6 +7,8 @@ description: API duy nhất giữa lõi Go của Fugue và mọi UI — cách ch
 
 Trạng thái: foundation decision v0.12. **Thiết kế đã chốt** cho H-42 (gộp H-32 read model và H-35 host khác) trong [bản đồ thiết kế](/dev-kit/core-harness/design-map), ở phạm vi giai đoạn A. Kiểm kê logic ở frontend (H-43) và shell ngoài Wails (H-44) là mảng riêng. **v0.14 đề xuất (2026-11-07)**: HA-03 đổi, thêm HA-06, module của vendor runtime ở §5.1 và principal `session` ở §7. **v0.15 đề xuất (2026-11-11)**: client kind `guard` ở §7 và đọc diff theo lượt (`TurnDiffFile`) cho [git guard](/dev-kit/core-harness/git-guard). **v0.19 (2026-11-23), đề xuất, chờ chủ dự án duyệt, Fugue FUG-37: bỏ dẫn nguồn ngoài, chỉ sửa chữ; yêu cầu không đổi.** **v0.21 (2026-11-23), chủ dự án quyết định, Fugue FUG-55:** `StartSession` vượt số phiên tối đa bị từ chối `vendor.capacity` (xem mục Lỗi), không chờ. **v0.20 (2026-11-23), đề xuất, Fugue FUG-47:** client kind `guard` (§7) thuộc hook push của git guard nên hoãn **sau giai đoạn A**; đọc diff theo lượt (`TurnDiffFile`) vẫn ở giai đoạn A.
 
+**v0.30 (2026-12-03), chủ dự án duyệt 2026-12-03 (base-doc PR #91), Fugue FUG-171** (sau v0.29 của base-doc PR #90): `TaskService` thêm `FollowUpTask` (§5.3); `TaskNode` thêm `follow_up_of` và `follow_up_mode`; mã lỗi `tasks.task_not_done`. Thay đổi cộng thêm.
+
 **v0.29 (2026-12-03), chủ dự án duyệt 2026-12-03 (base-doc PR #90), Fugue FUG-170:** `ResumeSession` nhận cả phiên `closed`, không chỉ `detached`, theo điều kiện của [vendor-runtime §10.1](/dev-kit/core-harness/vendor-runtime). `VendorSession` thêm hai trường:
 
 - `close_reason` (chuỗi đúng như host đã ghi: `""`, `user_request`, `vendor_exit`, `host_stop`, `actor_failure`);
@@ -133,13 +135,16 @@ Service `fugue.tasks.v1` (`TaskService`), chỉ cho principal `local`; `session`
 | `PruneWorktrees` | `retention_seconds?` | Danh sách worktree, nhánh và admin entry đã dọn | Cho `fugue task prune` (orchestration §9, F11.11); `0` dùng mặc định 24h |
 | `ListTeams` (v0.19) | `workspace_id?`, `session_id?` | `repeated TeamSummary`: `team_id`, `workspace_id`, `session_id`, `state`, `waiting_reason`, `task_count`, `running_count`, `asking_count`, `failed_count`, `last_seq`, `created_at`, `updated_at`, `ended_at` | Chỉ metadata (INV-09), chạy được khi vault khoá để hiện badge trên sidebar và team strip |
 | `GetTeam` (v0.19) | `team_id`, `diff_task_id?` | `TeamView`: `TeamSummary`, `vault_locked`, `title?`, `brief?`, `budget?`, `pending_request_id?`, `repeated TaskNode` (`task_id`, `parent_task_id`, `retry_of`, `attempt`, `hierarchy_role`, `catalog_role`, `vendor`, `model`, `account_id`, `state`, `failure_code`, `session_id`, `goal?`, `write_scope[]`, `depends_on[]`, `last_channel_seq`, `elapsed_ms`), `diff_text?`, `diff_truncated?` | Cho bảng đội (§5.2: tab Cây, Thành viên, chi tiết agent) và tóm tắt `final_review` (`diff_task_id = "@team"`). Khi vault khoá thì vẫn trả cây `TaskNode` chỉ gồm metadata với `vault_locked = true`, ẩn `title`, `brief`, `goal` và `diff_text`. Xem transcript của từng agent dùng `fugue.vendors.v1/PageTranscript(session_id)` |
+| `FollowUpTask` (v0.30) | `command_id`, `team_id`, `task_id`, `message` (tối đa 4 KiB), `write_scope[]?`, `deliverable?` | `TaskNode` của task mới, `follow_up_mode` (`resumed` hoặc `fresh`), `fresh_reason?` | Follow-up do user gọi ([orchestration §5.5](/dev-kit/core-harness/orchestration)). Task phải `done`; đội `active` hoặc `final_review` (khi `final_review`, đội về `active` trong cùng batch). Không bị giới hạn follow-up của agent. Chống trùng theo `command_id`; vault khoá thì từ chối |
 | `RecoverTask` (v0.19) | `command_id`, `team_id`, `task_id`, `decision` (`resume`, `keep_diff`, `cancel`), `reason?` | `TaskNode` sau khi cập nhật | Phục hồi task ở trạng thái `unknown` từ UI ([desktop app §6](/dev-kit/core-harness/desktop-app#6-failure-ux), orchestration §12). Chống trùng theo `command_id`; vault khoá thì từ chối |
 
 - Topic `team:<id>` (bền) phát một event cho mỗi tin mới của channel và khi `last_seq` của đội tăng (state của đội hoặc task đổi). Snapshot là 100 tin mới nhất kèm `last_seq`. **Khi vault khoá, event chỉ mang metadata** (`#n`, loại, người gửi, người nhận, thread, `last_seq`); nội dung không bao giờ đi khi vault khoá, giống transcript.
 - Tin do model viết hiện như dữ liệu, không bao giờ thành chỉ dẫn (OR-13). Yêu cầu duyệt trong channel chỉ là một dòng tham chiếu (`request_id`, tên tool) dẫn tới hộp duyệt; nội dung yêu cầu và câu trả lời chỉ ở hộp duyệt (VR-05).
 - Giới hạn: `text` tối đa 4 KiB; `diff_text` trong `GetTeam` tối đa 256 KiB (vượt thì gắn `diff_truncated = true`).
 
-Mã lỗi công khai mới: `tasks.team_not_found`, `tasks.task_not_found`, `tasks.team_ended`, `tasks.post_too_large`, `tasks.task_not_unknown`.
+Mã lỗi công khai mới: `tasks.team_not_found`, `tasks.task_not_found`, `tasks.team_ended`, `tasks.post_too_large`, `tasks.task_not_unknown`, `tasks.task_not_done` (v0.30).
+
+`TaskNode` (v0.30) thêm `follow_up_of` (ID task cũ, rỗng nếu là task gốc) và `follow_up_mode` (`resumed`, `fresh` hoặc rỗng).
 
 ### 5.4 Đọc file và cập nhật cấu hình trong workspace (v0.18, v0.19)
 
