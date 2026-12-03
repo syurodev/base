@@ -145,7 +145,7 @@ Service `fugue.tasks.v1` (`TaskService`), chỉ cho principal `local`; `session`
 
 Mã lỗi công khai mới: `tasks.team_not_found`, `tasks.task_not_found`, `tasks.team_ended`, `tasks.post_too_large`, `tasks.task_not_unknown`, `tasks.task_not_done` (v0.30).
 
-`TaskNode` (v0.30) thêm `follow_up_of` (ID task cũ, rỗng nếu là task gốc) và `follow_up_mode` (`resumed`, `fresh` hoặc rỗng).
+`TaskNode` (v0.30) thêm `follow_up_of` (ID task cũ, rỗng nếu là task gốc), `follow_up_mode` (`resumed`, `fresh` hoặc rỗng) và `follow_up_reason` (mã lý do khi `fresh`, theo orchestration §5.5; chủ dự án duyệt 2026-12-03, Fugue PR #338), để nhãn "agent mới" vẫn có lý do sau khi tải lại.
 
 ### 5.4 Đọc file và cập nhật cấu hình trong workspace (v0.18, v0.19)
 

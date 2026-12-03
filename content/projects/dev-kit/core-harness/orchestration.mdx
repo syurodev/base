@@ -194,10 +194,16 @@ Người giao đã duyệt một task con (`done`), sau đó mới thấy cần 
   - worktree mới tách từ nhánh của người giao;
   - đầu vào có tóm tắt và tham chiếu kết quả của task cũ, kèm quyền đọc kết quả đó qua `fugue_task_result`, như `depends_on` (§6.4).
 
-  Tool trả lời cho biết đường nào đã chạy (`resumed` hoặc `fresh`) và lý do, để người giao không bị bất ngờ.
+  Tool trả lời cho biết đường nào đã chạy (`resumed` hoặc `fresh`) và lý do, để người giao không bị bất ngờ. Lý do là một mã cố định, lưu cùng task:
+  - `no_handle`, `vendor_cannot`, `stop_unproved`: theo `resume_block` của [vendor-runtime §10.1](/dev-kit/core-harness/vendor-runtime);
+  - `session_active`: phiên cũ vẫn đang chạy;
+  - `account_unavailable`: account cũ đã bị gỡ hoặc tắt;
+  - `worktree_missing`, `worktree_dirty`: thư mục worktree cũ mất hoặc có thay đổi chưa commit.
+
+  Chủ dự án duyệt 2026-12-03 khi review Fugue PR #338.
 - **Giới hạn.** Giới hạn tính theo **chuỗi**:
   - **Chuỗi:** task gốc là task không có `follow_up_of`. Follow-up của task gốc, và follow-up của một follow-up, đều thuộc chuỗi của task gốc.
-  - **Follow-up do agent gọi:** tối đa 3 trong một chuỗi, gọi bởi ai trong đội cũng tính. Mọi follow-up đã tạo đều tính, dù chạy kiểu `resumed` hay `fresh`, kể cả follow-up sau đó `failed` hoặc `cancelled`. Lần thứ tư cần `fugue_team_amend`, user duyệt trên thẻ nhỏ của §5.4. Amend được duyệt nâng giới hạn của riêng chuỗi đó lên số user chốt.
+  - **Follow-up do agent gọi:** tối đa 3 trong một chuỗi, gọi bởi ai trong đội cũng tính. Mọi follow-up đã tạo đều tính, dù chạy kiểu `resumed` hay `fresh`, kể cả follow-up sau đó `failed` hoặc `cancelled`. Lần thứ tư cần `fugue_team_amend`, user duyệt trên thẻ nhỏ của §5.4. Amend mang `follow_up_limits[{task_id, limit}]` với `limit` từ 4 tới 16, và `task_id` là task bất kỳ trong chuỗi. Thẻ hiện từng giới hạn; user duyệt hay từ chối đúng con số người giao đề nghị, không tự gõ số (chủ dự án duyệt 2026-12-03, Fugue PR #338). Amend được duyệt nâng giới hạn của riêng chuỗi đó.
   - **Follow-up do user gọi:** không tính vào 3 và không cần amend, vì chính user là người duyệt amend. Follow-up này vẫn tăng số đếm của chuỗi, nên sau đó agent chạm giới hạn sớm hơn.
   - **Chạy lại không phải follow-up:** một follow-up `failed` được chạy lại bằng `fugue_task_retry` thì đó là lần chạy lại của cùng follow-up, đếm theo giới hạn 2 lần chạy lại của §5.4, không đếm thêm follow-up.
   - **Số agent của đội:** mỗi follow-up là một agent trong giới hạn của đội (§11) và có ngân sách riêng như task mới. Follow-up do user gọi không bị giới hạn này chặn, nhưng vẫn được đếm.
