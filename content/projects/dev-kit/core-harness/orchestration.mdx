@@ -5,7 +5,7 @@ description: H-49 — agent tự quyết làm một mình hay đề xuất lập
 
 # Orchestration
 
-Trạng thái: **v0.5 (2026-11-30), chủ dự án duyệt mock, Fugue FUG-127:** account thêm trạng thái đăng nhập, `cli`, `checked_at` và kiểm tra theo yêu cầu (§8). **v0.4 (2026-11-25), chủ dự án duyệt (base-doc PR #45)** ([task hub](/dev-kit/core-harness/task-hub) TH-12): `fugue_team_propose` và `fugue_team_amend` nhận việc (task Jira hoặc việc riêng) tùy chọn cho cả đội và cho từng task (§5.3). **đề xuất v0.2, ngày 2026-11-07, chờ chủ dự án duyệt**. v0.2 thêm lập đội theo đề xuất (§5), đội nhiều tầng và luồng thông tin theo ngoại lệ (§6), tích hợp theo tầng (§9). **v0.3 (2026-11-19), chờ duyệt**: channel của đội kiểu Slack (§6.7): người xem và nhắn trong một channel có thread theo task; agent vẫn chỉ nhận thông tin của mình, cộng nhắn ngang trong nhóm có hạn mức và tool đọc channel. Mảng H-49 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map); thay H-30 (team cho native) ở giai đoạn A. Chạy trên [vendor runtime](/dev-kit/core-harness/vendor-runtime) (H-47), hiển thị qua [transcript](/dev-kit/core-harness/transcript) (H-48) và [desktop app](/dev-kit/core-harness/desktop-app) (H-33). **v0.4 (2026-11-21), chủ dự án duyệt**: review chéo theo bundle với Open Code Review (§10.1, Q-192 của F11.5) và cách tích hợp task con được nhận lại sau khi huỷ trưởng nhóm (§10.2, Q-193); OR-E21, OR-E22. **v0.5 (2026-11-23), đề xuất, chờ chủ dự án duyệt, Fugue FUG-37: bỏ dẫn nguồn ngoài, chỉ sửa chữ; yêu cầu không đổi.** **v0.6 (2026-11-23), chủ dự án quyết định, Fugue FUG-55:** hàng đợi và tầng scheduler chỉ áp cho task đội; phiên vendor do user mở vượt tầng phiên đồng thời bị từ chối thay vì chờ ([vendor runtime §10](/dev-kit/core-harness/vendor-runtime#10-state-event-và-lưu-trữ)); chờ ở cấp phiên sau giai đoạn A.
+Trạng thái: **v0.6 (2026-12-03), đề xuất, chờ chủ dự án duyệt, Fugue FUG-171:** người giao gọi lại đúng agent của một task con đã `done` để sửa tiếp, bằng `fugue_task_followup` (§5.5). Fugue resume phiên vendor cũ (cần [vendor-runtime §10.1](/dev-kit/core-harness/vendor-runtime), FUG-170) trong cùng thư mục worktree trên nhánh mới. Không resume được thì một agent mới nhận tóm tắt và kết quả cũ. **v0.5 (2026-11-30), chủ dự án duyệt mock, Fugue FUG-127:** account thêm trạng thái đăng nhập, `cli`, `checked_at` và kiểm tra theo yêu cầu (§8). **v0.4 (2026-11-25), chủ dự án duyệt (base-doc PR #45)** ([task hub](/dev-kit/core-harness/task-hub) TH-12): `fugue_team_propose` và `fugue_team_amend` nhận việc (task Jira hoặc việc riêng) tùy chọn cho cả đội và cho từng task (§5.3). **đề xuất v0.2, ngày 2026-11-07, chờ chủ dự án duyệt**. v0.2 thêm lập đội theo đề xuất (§5), đội nhiều tầng và luồng thông tin theo ngoại lệ (§6), tích hợp theo tầng (§9). **v0.3 (2026-11-19), chờ duyệt**: channel của đội kiểu Slack (§6.7): người xem và nhắn trong một channel có thread theo task; agent vẫn chỉ nhận thông tin của mình, cộng nhắn ngang trong nhóm có hạn mức và tool đọc channel. Mảng H-49 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map); thay H-30 (team cho native) ở giai đoạn A. Chạy trên [vendor runtime](/dev-kit/core-harness/vendor-runtime) (H-47), hiển thị qua [transcript](/dev-kit/core-harness/transcript) (H-48) và [desktop app](/dev-kit/core-harness/desktop-app) (H-33). **v0.4 (2026-11-21), chủ dự án duyệt**: review chéo theo bundle với Open Code Review (§10.1, Q-192 của F11.5) và cách tích hợp task con được nhận lại sau khi huỷ trưởng nhóm (§10.2, Q-193); OR-E21, OR-E22. **v0.5 (2026-11-23), đề xuất, chờ chủ dự án duyệt, Fugue FUG-37: bỏ dẫn nguồn ngoài, chỉ sửa chữ; yêu cầu không đổi.** **v0.6 (2026-11-23), chủ dự án quyết định, Fugue FUG-55:** hàng đợi và tầng scheduler chỉ áp cho task đội; phiên vendor do user mở vượt tầng phiên đồng thời bị từ chối thay vì chờ ([vendor runtime §10](/dev-kit/core-harness/vendor-runtime#10-state-event-và-lưu-trữ)); chờ ở cấp phiên sau giai đoạn A.
 
 Tham khảo đã nghiên cứu: `PickAccount` của Agent Hub ([budget và quota §3](/dev-kit/core-harness/budget)), spike swarm ngày 2026-11-07 (§14), và mẫu giao diện cây agent do chủ dự án cung cấp (orchestrator, trưởng nhóm, thành viên; badge "cần bạn" và "thất bại"; chi phí theo từng nút; task thất bại được thay bằng lần chạy mới).
 
@@ -22,7 +22,7 @@ Ngoài phạm vi giai đoạn A: độ sâu lớn hơn 2, tin nhắn trực ti�
 | ID | Quyết định |
 | --- | --- |
 | OR-01 | Bốn vai trò phiên: **solo** (phiên thường), **lead** (gốc của một đội), **trưởng nhóm** (nhận một mảng, được giao việc tiếp), **thành viên** (nhận một task, không giao việc). Một **đội** là cây gồm lead, trưởng nhóm và thành viên, gắn với một workspace. Độ sâu tối đa 2 |
-| OR-02 | **Làm một mình là mặc định.** Phiên chỉ thành lead khi user duyệt một **đề xuất đội** (§5). Không agent nào khởi động agent khác ngoài kế hoạch đã duyệt, trừ chạy lại task thất bại trong giới hạn (§5.4) |
+| OR-02 | **Làm một mình là mặc định.** Phiên chỉ thành lead khi user duyệt một **đề xuất đội** (§5). Không agent nào khởi động agent khác ngoài kế hoạch đã duyệt, trừ chạy lại task thất bại và follow-up task đã xong, trong giới hạn (§5.4, §5.5) |
 | OR-03 | Giao việc qua **tool MCP của Fugue**, không chặn: tool trả ngay; người giao kết thúc lượt; Fugue **đánh thức** người giao bằng bản tóm tắt (§6). Không ai poll |
 | OR-04 | **Mỗi tầng chỉ thấy tầng ngay dưới.** Kết quả đi lên dưới dạng tóm tắt ngắn kèm tham chiếu; nội dung đầy đủ được kéo khi cần, không đẩy (§6.3) |
 | OR-05 | **Định tuyến theo người quyết.** Yêu cầu duyệt quyền tool đi thẳng tới user; câu hỏi về việc đi tới người giao trực tiếp; lỗi cơ học do Fugue tự xử (§6.2) |
@@ -154,6 +154,42 @@ Kết quả đánh thức phiên như mọi thư (§6.1). Hồ sơ đội có tu
 - **Bổ sung**: thêm vai trò mới, đổi vendor, hoặc vượt số agent đã duyệt cần `fugue_team_amend`; thẻ nhỏ vào hộp duyệt của user, lead nhận một dòng thông báo.
 - Trưởng nhóm chỉ giao việc trong phần vai trò và số lượng mà kế hoạch giao cho nhóm của mình.
 
+### 5.5 Follow-up task đã xong (v0.6, đề xuất, Fugue FUG-171)
+
+Người giao đã duyệt một task con (`done`), sau đó mới thấy cần sửa. Trước v0.6, cách duy nhất là `fugue_task_start` một task mới: agent mới không nhớ gì và phải đọc lại từ đầu. Follow-up gọi lại **đúng agent cũ**, với cuộc hội thoại của nó.
+
+- **Tool.** `fugue_task_followup(task_id, message, write_scope?, deliverable?)` trả ngay như mọi tool giao việc (OR-03):
+  - `message`: việc cần sửa, tối đa 4 KiB;
+  - `write_scope` và `deliverable`: mặc định lấy của task cũ. Phạm vi mới phải nằm trong phạm vi người giao được giao, như `fugue_task_start`.
+- **Ai gọi.** Người giao trực tiếp của task (§6.6), kể cả lead khi tiếp quản nhóm của trưởng nhóm `unknown` (§12). User muốn sửa thì nhắn lead trong channel của đội (§6.7), hoặc từ chối ở bước duyệt cuối; lead quyết có follow-up hay không.
+- **Điều kiện.** Task cũ phải `done` và đội phải `active`. User từ chối ở bước duyệt cuối thì đội trở lại `active`, nên lead follow-up được. Các trường hợp khác bị từ chối `FailedPrecondition`:
+  - task đang `review`: dùng `fugue_task_reject`;
+  - task `failed`: dùng `fugue_task_retry`;
+  - task `stopped` hoặc `cancelled`;
+  - đội đã kết thúc.
+- **Task mới.** Follow-up tạo một task mới có `follow_up_of = <task cũ>`:
+  - giữ vai trò và hồ sơ của task cũ (OR-07, không đổi vendor);
+  - task cũ vẫn `done`, lịch sử không đổi;
+  - task mới đi đủ vòng đời §3.1, qua scheduler, cổng kết quả §10 và tích hợp §9 vào nhánh của người giao, như mọi task;
+  - task từng phụ thuộc task cũ không chạy lại.
+- **Resume agent cũ.** Agent cũ được resume khi đủ các điều kiện sau, bằng resume của vendor ([vendor-runtime §10.1](/dev-kit/core-harness/vendor-runtime)):
+  - phiên của task cũ resume được (có id resume, stop proof khác `unknown`, vendor hỗ trợ resume);
+  - thư mục worktree cũ còn (§9 giữ tới khi đội kết thúc cộng 24 giờ) và sạch.
+
+  Khi resume:
+  - **Cùng account.** Cuộc hội thoại nằm trong home của account cũ (§8). Account đó chưa nhận việc vì cổng quota thì task chờ `queued`, không đổi account.
+  - **Cùng thư mục.** Vendor tìm phiên theo thư mục làm việc. Fugue tạo nhánh `fugue/task/<task mới>` từ đầu nhánh hiện tại của người giao, đã có kết quả của task cũ, rồi checkout nhánh đó **trong cùng thư mục worktree** của task cũ. Task mới ghi đường dẫn worktree đó.
+  - **Lượt đầu.** Fugue sinh tin nhắn đầu: ID task mới và task cũ, `message` của người giao, nhánh mới, phạm vi ghi, cách báo kết quả. Tin vào hàng nhịp gửi của OR-08 với origin `fugue`.
+  - **Token.** Token của bridge MCP chuyển sang task mới. Mọi lời gọi còn mang ID task cũ bị từ chối.
+- **Agent mới khi không resume được.** Thiếu một điều kiện ở trên thì Fugue khởi động agent mới như `fugue_task_start`:
+  - cùng vai trò và hồ sơ;
+  - worktree mới tách từ nhánh của người giao;
+  - đầu vào có tóm tắt và tham chiếu kết quả của task cũ, kèm quyền đọc kết quả đó qua `fugue_task_result`, như `depends_on` (§6.4).
+
+  Tool trả lời cho biết đường nào đã chạy (`resumed` hoặc `fresh`) và lý do, để người giao không bị bất ngờ.
+- **Giới hạn.** Mỗi task gốc có tối đa 3 follow-up nối tiếp không cần duyệt; lần thứ tư cần `fugue_team_amend`. Mỗi follow-up tính là một agent trong giới hạn của đội và có ngân sách riêng như task mới (§11). Ngữ cảnh dài lên sau mỗi lần resume; việc gọn ngữ cảnh do vendor tự làm, Fugue không cắt hội thoại.
+- **Channel.** Thread của task mới nối với thread của task cũ. Channel hiện "follow-up của <task cũ>" kèm `message`, nội dung niêm phong như mọi tin (§6.7).
+
 ## 6. Luồng thông tin
 
 Mục tiêu: mỗi agent chỉ nhận thông tin nó phải quyết; mọi thứ còn lại nằm trên bảng đội cho user xem và được kéo về khi cần.
@@ -202,7 +238,7 @@ Mỗi đội có **bản tóm tắt** (`brief` trong đề xuất: mục tiêu c
 | --- | --- | --- | --- |
 | `fugue_team_propose` | Khi còn solo | Không | Không |
 | `fugue_team_amend`, `fugue_team_note` (ghi ghi chú đội) | Có | Có | Không |
-| `fugue_task_start`, `fugue_task_retry`, `fugue_task_send`, `fugue_task_answer`, `fugue_task_cancel`, `fugue_task_accept`, `fugue_task_reject` | Task con trực tiếp | Task con trực tiếp, trong phần của nhóm | Không |
+| `fugue_task_start`, `fugue_task_retry`, `fugue_task_followup` (v0.6, §5.5), `fugue_task_send`, `fugue_task_answer`, `fugue_task_cancel`, `fugue_task_accept`, `fugue_task_reject` | Task con trực tiếp | Task con trực tiếp, trong phần của nhóm | Không |
 | `fugue_task_status`, `fugue_task_result` | Task con trực tiếp | Task con trực tiếp | Task mà nó phụ thuộc |
 | `fugue_task_done`, `fugue_task_ask` | Không | Có | Có |
 | `fugue_team_brief` | Có | Có | Có |
@@ -364,7 +400,8 @@ Khi trưởng nhóm bị huỷ lúc `unknown` và các task con được chuyể
 | Số lượt của agent | 50 | Như trên, `failed(turns)` |
 | Im lặng (không event nào) | 10 phút | Escalation tới người giao; không kill |
 | Task con trực tiếp đang chạy của một người giao | 4 | Task mới chờ `queued` |
-| Agent trong một đội (gồm cả lần chạy lại) | 12 | Cần `fugue_team_amend` |
+| Agent trong một đội (gồm cả lần chạy lại và follow-up) | 12 | Cần `fugue_team_amend` |
+| Follow-up nối tiếp của một task gốc (v0.6, §5.5) | 3 | Cần `fugue_team_amend` |
 | Deadline của đội | 4 giờ | Ngừng khởi động task mới; user quyết |
 | Độ sâu | 2 | Thành viên không có tool giao việc |
 
@@ -428,6 +465,7 @@ Máy Ubuntu hằng ngày của chủ dự án có CPU yếu hơn và RAM nhiều
 | **OR-E20** | Nhắn ngang (v0.3): tin tới task anh em được giao, tới task khác nhóm bị từ chối, câu hỏi qua đường ngang bị từ chối; vượt hạn mức 6 tin/agent hay 30 tin/đội trong 10 phút bị từ chối có mã lỗi; người giao thấy tin ngang trong bản tóm tắt mà không bị đánh thức thêm |
 | **OR-E21** | Review chéo theo bundle (v0.4): có OCR thì bundle và luật lấy từ `ocr delegate`, reviewer chạy trên vendor khác và chỉ đọc; phát hiện `low` và phát hiện sai vị trí bị bỏ, có đếm; độ phủ hiện ở bước duyệt; không có OCR thì chia theo thư mục và độ phủ ghi rõ; `schema_version` lạ coi như không có OCR và độ phủ ghi phiên bản cùng schema; không chặn theo phiên bản OCR; lệnh `ocr` đi qua policy |
 | **OR-E22** | Task con được nhận lại (v0.4): commit của trưởng nhóm bị huỷ không vào nhánh đội; rebase sạch thì cổng §10 chạy lại; conflict trả về lead với danh sách file và không tự giải |
+| **OR-E23** | Follow-up (v0.6, đề xuất, FUG-171), kiểm với vendor giả. **Resume:** phiên cũ resume được thì vendor nhận đúng id resume, cùng account, cùng thư mục worktree, trên nhánh `fugue/task/<task mới>` có kết quả của task cũ. Task cũ vẫn `done`, task mới qua cổng §10 và tích hợp vào nhánh người giao. **Agent mới:** thiếu từng điều kiện (không có id, stop proof `unknown`, worktree mất hoặc bẩn, vendor không resume) thì chạy agent mới và tool trả lời nói đúng lý do. **Từ chối:** task không `done`, đội không `active`, người gọi không phải người giao trực tiếp, lần follow-up thứ tư khi chưa amend. Token cũ không gọi được tool sau follow-up |
 
 ## 16. Phụ thuộc
 
