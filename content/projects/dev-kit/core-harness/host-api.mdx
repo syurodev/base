@@ -12,9 +12,10 @@ Trạng thái: foundation decision v0.12. **Thiết kế đã chốt** cho H-42 
 **v0.29 (2026-12-03), chủ dự án duyệt 2026-12-03 (base-doc PR #90), Fugue FUG-170:** `ResumeSession` nhận cả phiên `closed`, không chỉ `detached`, theo điều kiện của [vendor-runtime §10.1](/dev-kit/core-harness/vendor-runtime). `VendorSession` thêm hai trường:
 
 - `close_reason` (chuỗi đúng như host đã ghi: `""`, `user_request`, `vendor_exit`, `host_stop`, `actor_failure`);
-- `resumable` (bool): host tính từ id resume đã lưu, capability resume của vendor và stop proof khác `unknown`.
+- `resumable` (bool): host tính từ id resume đã lưu, capability resume của vendor và stop proof khác `unknown`;
+- `resume_block` (chuỗi, chủ dự án quyết định 2026-12-03 khi review Fugue PR #337): vì sao phiên đã dừng không resume được. Giá trị: `""` khi `resumable`; `no_handle` khi vendor chưa báo id phiên; `vendor_cannot` khi vendor không khai báo resume; `stop_unproved` khi stop proof là `unknown`, tức cần khởi động lại host. Phiên đang chạy luôn có `""`. Nhiều điều kiện cùng thiếu thì host báo cái đứng trước theo đúng thứ tự trên.
 
-Client chỉ dùng `resumable` để hiện hay ẩn nút Resume. Host vẫn kiểm lại mọi điều kiện lúc gọi. Thay đổi cộng thêm, không phá contract.
+Client chỉ dùng `resumable` để hiện hay ẩn nút Resume, và `resume_block` để chọn câu giải thích. Host vẫn kiểm lại mọi điều kiện lúc gọi. Thay đổi cộng thêm, không phá contract.
 
 **v0.28 (2026-12-03), chủ dự án duyệt 2026-12-03 (base-doc PR #89), Fugue FUG-167:** `VendorSession` thêm `activity` (chuỗi: `""`, `queued`, `requesting`, `compacting`, … theo [vendor-runtime §5.1.1](/dev-kit/core-harness/vendor-runtime)) và `activity_thinking_tokens` (số nguyên): trạng thái sống của lượt đang chạy, gửi qua topic danh sách phiên tối đa 4 lần/giây/phiên, không lưu bền. Thay đổi cộng thêm, không phá tương thích. **v0.27 (2026-12-02), chủ dự án duyệt 2026-12-02 (base-doc PR #87), Fugue FUG-158:** `VendorProbe.version_tested` (3) và `version_warning` (4) thôi được dùng ([vendor-runtime](/dev-kit/core-harness/vendor-runtime) VR-08 v0.14): host không đặt chúng nữa, field giữ nguyên số và được đánh dấu `deprecated` (luật breaking `FILE` của `buf` không cho xoá field); client không đọc chúng. `version` và `outcome` giữ nguyên. **v0.26 (2026-12-02), chủ dự án duyệt 2026-12-02 (base-doc PR #85), Fugue FUG-156:** §5.4 thêm `ReadLocalImage` để transcript hiện ảnh trên máy: ảnh trong root của workspace, và ảnh trong thư mục tạm của hệ điều hành do chính user sở hữu (chủ dự án chọn phạm vi 2026-12-02). Evidence HA-E16.
 
