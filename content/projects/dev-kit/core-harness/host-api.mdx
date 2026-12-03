@@ -7,6 +7,8 @@ description: API duy nhất giữa lõi Go của Fugue và mọi UI — cách ch
 
 Trạng thái: foundation decision v0.12. **Thiết kế đã chốt** cho H-42 (gộp H-32 read model và H-35 host khác) trong [bản đồ thiết kế](/dev-kit/core-harness/design-map), ở phạm vi giai đoạn A. Kiểm kê logic ở frontend (H-43) và shell ngoài Wails (H-44) là mảng riêng. **v0.14 đề xuất (2026-11-07)**: HA-03 đổi, thêm HA-06, module của vendor runtime ở §5.1 và principal `session` ở §7. **v0.15 đề xuất (2026-11-11)**: client kind `guard` ở §7 và đọc diff theo lượt (`TurnDiffFile`) cho [git guard](/dev-kit/core-harness/git-guard). **v0.19 (2026-11-23), đề xuất, chờ chủ dự án duyệt, Fugue FUG-37: bỏ dẫn nguồn ngoài, chỉ sửa chữ; yêu cầu không đổi.** **v0.21 (2026-11-23), chủ dự án quyết định, Fugue FUG-55:** `StartSession` vượt số phiên tối đa bị từ chối `vendor.capacity` (xem mục Lỗi), không chờ. **v0.20 (2026-11-23), đề xuất, Fugue FUG-47:** client kind `guard` (§7) thuộc hook push của git guard nên hoãn **sau giai đoạn A**; đọc diff theo lượt (`TurnDiffFile`) vẫn ở giai đoạn A.
 
+**v0.31 (2026-12-03), chủ dự án duyệt 2026-12-03 (ghi lại cách làm của Fugue PR #340), Fugue FUG-167:** §6 thêm **event sống** trên topic bền: trạng thái tạm (đầu tiên là `activity` của phiên, v0.28) đi qua topic bền mà không vào catch-up và không tăng sequence của topic; evidence `HA-E17`.
+
 **v0.30 (2026-12-03), chủ dự án duyệt 2026-12-03 (base-doc PR #91), Fugue FUG-171** (sau v0.29 của base-doc PR #90): `TaskService` thêm `FollowUpTask` (§5.3); `TaskNode` thêm `follow_up_of` và `follow_up_mode`; mã lỗi `tasks.task_not_done`. Thay đổi cộng thêm.
 
 **v0.29 (2026-12-03), chủ dự án duyệt 2026-12-03 (base-doc PR #90), Fugue FUG-170:** `ResumeSession` nhận cả phiên `closed`, không chỉ `detached`, theo điều kiện của [vendor-runtime §10.1](/dev-kit/core-harness/vendor-runtime). `VendorSession` thêm hai trường:
@@ -240,6 +242,12 @@ Mã lỗi công khai mới: `secrets.not_found`, `secrets.invalid_name`, `secret
 - **Hai loại topic**:
   - **Bền**: sinh từ trạng thái đã commit; catch-up được.
   - **Tạm** (delta của model, output của terminal): chỉ có buffer ngắn; mất thì client đọc lại trạng thái bền.
+- **Event sống trên topic bền (v0.31, FUG-167):** một topic bền mang được event của trạng thái tạm mà host không lưu, ví dụ `vendor_session.activity` trên topic danh sách phiên.
+  - **Sequence:** event mang sequence bền mới nhất đã commit. Nó không tăng sequence của topic, không vào catch-up, và không bị lọc theo sequence ở phía subscriber.
+  - **Mất event:** client mất event (nối lại, `resync_required`) thì lấy giá trị hiện tại từ snapshot hoặc từ lần đọc unary tiếp theo. Host không gửi bù.
+  - **Payload:** mỗi loại có `type` riêng và chỉ mang khoá cùng các giá trị ngắn. Với `vendor_session.activity`: `session_id`, `activity`, `activity_thinking_tokens`. Chữ do vendor đặt vẫn chỉ để hiển thị.
+  - **Phía client:** client cập nhật đúng bản ghi trong cache từ payload, không đọc lại cả danh sách. Event bền của topic vẫn làm client đọc lại như cũ.
+  - **Nhịp:** event sống có thể bị gộp khi đông; giá trị cuối (ví dụ lần xoá `activity` khi hết lượt) không bao giờ bị bỏ. Nhịp tối đa do trang sở hữu trạng thái quy định (activity: 4 lần/giây/phiên, [vendor-runtime §5.1.1](/dev-kit/core-harness/vendor-runtime)).
 - **Backpressure**: delta có thể được gộp, event điều khiển không bao giờ bị bỏ. Client chậm quá buffer thì stream kết thúc với `resync_required`, client lấy lại snapshot. Client chậm không bao giờ chặn transaction hay cancellation của lõi.
 
 ### 6.1 Giới hạn luồng cho client desktop (v0.25)
@@ -304,3 +312,4 @@ Không đổi:
 | **HA-E14** | Permission mode (v0.24, đề xuất, FUG-134): `SetSessionMode` từ chối mode ngoài allowlist `vendor.invalid_mode` mà không lặp lại giá trị; principal `session` bị từ chối; `command_id` lặp lại gửi một lần cho vendor; vendor không đổi được giữa phiên trả `vendor.mode_unsupported` (`failed_precondition`); `permission_mode` trên phiên chỉ đổi sau khi vendor xác nhận và event của topic mang nó; `ProbeVendors` liệt kê allowlist và loại chuyển, không có `bypassPermissions`; buf breaking xác nhận chỉ thêm |
 | **HA-E16** | Ảnh trên máy (v0.26, FUG-156): `ReadLocalImage` trả ảnh trong root và trong thư mục tạm khi file thuộc uid của host; từ chối có kiểu với đường dẫn ngoài hai vùng, `..` thoát ra ngoài, symlink trỏ ra ngoài, file trong thư mục tạm của uid khác, thư mục runtime của Fugue, SVG hoặc loại khác, file quá 10 MiB và ảnh quá kích thước |
 | **HA-E15** | Giới hạn luồng (v0.25): message của `Subscribe` vượt `SendMaxBytes` bị từ chối có kiểu, không cắt cụt; client không đọc (flow control HTTP/2 đầy) không chặn transaction, cancellation hay việc phát event cho client khác (test với goleak và một client treo); client chậm quá buffer nhận `resync_required` |
+| **HA-E17** | Event sống (v0.31, FUG-167): `vendor_session.activity` mang sequence bền mới nhất, không vào catch-up, không tăng sequence của topic; payload chỉ có `session_id`, `activity`, `activity_thinking_tokens`; giá trị cuối luôn được gửi. Desktop vá cache: nhiều event liên tiếp không gây lần đọc `ListSessions` nào. Test `TestEventHubPublishLiveKeepsTheCommittedSequenceAndSkipsCatchUp`, `TestPublishActivityPayloadHoldsOnlyTheIDAndTheShortValues`, `topicRouter.test.ts`, `sessionActivity.test.ts` |
