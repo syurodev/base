@@ -165,7 +165,7 @@ Người giao đã duyệt một task con (`done`), sau đó mới thấy cần 
   - **Agent:** người giao trực tiếp của task (§6.6), kể cả lead khi tiếp quản nhóm của trưởng nhóm `unknown` (§12).
   - **User:** nút Follow up trên bảng đội ([desktop app §5.2](/dev-kit/core-harness/desktop-app)), qua `FollowUpTask` của [Host API](/dev-kit/core-harness/host-api) §5.3.
 
-  Dù ai gọi, task mới vẫn thuộc người giao của task cũ: người giao duyệt kết quả như mọi task con. Khi user gọi, người giao nhận một dòng qua mailbox: "user follow-up <task>" kèm `message`.
+  Dù ai gọi, task mới vẫn thuộc người giao của task cũ: người giao duyệt kết quả như mọi task con. Khi user gọi, người giao nhận một dòng qua mailbox: `user follow-up <task>` kèm `message`.
 - **Điều kiện.** Task cũ phải `done` và đội phải `active`. User từ chối ở bước duyệt cuối thì đội trở lại `active`, nên lead follow-up được.
 
   User follow-up được thêm khi đội đang `final_review`. Khi đó Fugue ghi trong cùng một batch: lần từ chối duyệt cuối (`TeamDecided` `revision`, lý do là `message`), rồi follow-up. Lead nhận một bản tóm tắt, không nhận hai.
@@ -210,7 +210,7 @@ Người giao đã duyệt một task con (`done`), sau đó mới thấy cần 
   - **Vì sao có giới hạn:** chặn vòng lặp người giao và agent con sửa qua sửa lại, đốt quota mà không ai nhìn. Số 3 cùng cỡ với giới hạn chạy lại.
 
   Ngữ cảnh dài lên sau mỗi lần resume; việc gọn ngữ cảnh do vendor tự làm, Fugue không cắt hội thoại.
-- **Channel.** Thread của task mới nối với thread của task cũ. Channel hiện "follow-up của <task cũ>" kèm `message`, nội dung niêm phong như mọi tin (§6.7).
+- **Channel.** Thread của task mới nối với thread của task cũ. Channel hiện `follow-up của <task cũ>` kèm `message`, nội dung niêm phong như mọi tin (§6.7).
 
 ## 6. Luồng thông tin
 
