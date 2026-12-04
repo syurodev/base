@@ -13,6 +13,7 @@
     "sandbox-runtime",
     "shell-job",
     "file-tools",
+    "file-editor",
     "content-safety",
     "ask-plan",
     "tasks",

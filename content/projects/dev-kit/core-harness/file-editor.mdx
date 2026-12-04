@@ -1,0 +1,165 @@
+---
+title: Editor file
+description: "H-61 — xem và sửa nhẹ file của workspace ngay trong app (CodeMirror 6), ghi có điều kiện qua host, xử lý khi agent sửa cùng file, và go to definition qua language server đã cài trên máy."
+---
+
+# Editor file
+
+Trạng thái: **v0.1 (2026-12-04), chủ dự án duyệt 2026-12-04 (base-doc PR #96).** Chủ dự án chốt ngày 2026-12-04: giai đoạn 1 chỉ **xem và sửa file nhẹ**, có **go to definition**; go to definition dùng **LSP qua language server đã cài sẵn trên máy**, không dùng index riêng. Mảng H-61 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map).
+
+Trang này dựng tiếp trên những gì đã có: `ReadWorkspaceFile` và `ListWorkspaceDir` ([host API §5.4](/dev-kit/core-harness/host-api#54-đọc-file-và-cập-nhật-cấu-hình-trong-workspace-v018-v019)) và trình xem file chỉ đọc của transcript ([desktop app §5.4](/dev-kit/core-harness/desktop-app)). Trình xem đó trở thành editor của trang này.
+
+## 1. Phạm vi
+
+Giai đoạn 1 gồm:
+
+- cây file của các root trong workspace, và Quick open theo tên file;
+- mở file trong một slot: tô màu cú pháp, số dòng, tìm và thay, nhảy tới dòng;
+- sửa và lưu file văn bản UTF-8;
+- biết khi file đổi trên đĩa (agent, tool hay chương trình khác sửa nó) và không bao giờ ghi đè im lặng;
+- go to definition, kèm Back và Forward;
+- mở file từ transcript (badge file, tool call có đường dẫn) ở slot cạnh chat.
+
+Ngoài giai đoạn 1: tạo, đổi tên, xoá và di chuyển file; các tính năng LSP khác (hover, completion, diagnostics, rename, format); tìm theo nội dung trên cả workspace có giao diện riêng; encoding khác UTF-8; lưu bản nháp chưa lưu qua lần khởi động lại.
+
+## 2. Quyết định
+
+| ID | Quyết định |
+| --- | --- |
+| FE-01 | Editor là **CodeMirror 6** trong renderer, là component `CodeEditor` của [ui kit §6.30](/dev-kit/core-harness/ui-kit). Không dùng Monaco: nặng, cần worker riêng, khó theo token của `theme` |
+| FE-02 | Mọi thao tác đọc và ghi đi qua Host API. Renderer không có quyền filesystem (DA-E06); đường dẫn lấy từ transcript hay từ language server là dữ liệu không tin cậy, host quyết định có đọc hay không |
+| FE-03 | **Phạm vi:** chỉ root đã đăng ký của workspace, cùng luật giới hạn đường dẫn của host API §5.4 (chuẩn hoá, giải symlink tới đích cuối, kiểm vẫn nằm trong root). Root `ro`, `.git/` và mọi file trong danh sách chặn của [tool file §2](/dev-kit/core-harness/file-tools#2-phạm-vi-đọc-ghi) là chỉ đọc hoặc bị từ chối theo đúng danh sách đó. Ngoại lệ duy nhất là FE-09 |
+| FE-04 | **Ghi có điều kiện:** mỗi lần lưu mang `base_version` (hash nội dung lúc đọc). Host so hash ngay trước khi `rename`; lệch thì không ghi. Ghi nguyên tử theo [tool file §8](/dev-kit/core-harness/file-tools#8-ghi-file): file tạm cùng thư mục, `fsync`, `rename`, giữ quyền, line ending, BOM và newline cuối file |
+| FE-05 | **File đổi trên đĩa:** buffer chưa sửa thì tự tải lại, giữ vị trí con trỏ và cuộn. Buffer đang sửa thì hiện banner với Reload, Compare và Keep mine (§4.3). Không có đường nào ghi đè thay đổi trên đĩa mà user chưa thấy |
+| FE-06 | **Kích thước:** file tới 1 MiB sửa được. File lớn hơn mở chỉ đọc, chỉ 1 MiB đầu, kèm dòng nói lý do. File nhị phân và file không phải UTF-8 không mở trong editor |
+| FE-07 | **Không qua vault:** nội dung file của workspace không phải dữ liệu của Fugue, nên đọc và ghi không cần vault mở. Buffer chưa lưu chỉ nằm trong bộ nhớ của renderer, không bao giờ được ghi xuống đĩa hay vào bố cục; đóng slot hay cửa sổ khi còn thay đổi chưa lưu thì app hỏi |
+| FE-08 | **Go to definition qua LSP:** host chạy language server **đã cài sẵn trên máy**, không cài hộ, không tải về. Renderer không bao giờ chạy server |
+| FE-09 | **Kết quả LSP là dữ liệu không tin cậy.** Mọi location phải qua luật của FE-03. Location ngoài root (ví dụ thư viện chuẩn, module cache) chỉ mở được **chỉ đọc**, bằng một grant do host cấp cho đúng đường dẫn đó trong chính kết quả definition (§5.4). Danh sách chặn vẫn áp dụng |
+| FE-10 | **Chạy server cần user đồng ý** lần đầu cho mỗi workspace, vì language server có thể chạy code của project (plugin, build script). Lựa chọn được nhớ theo workspace và đổi được trong cài đặt workspace |
+| FE-11 | Chỉ principal `local` với client kind `app` gọi được các RPC của trang này. Agent không dùng chúng; agent có tool của vendor |
+| FE-12 | Nội dung file và văn bản trao đổi với language server không vào log, lỗi hay audit metadata. Đường dẫn chỉ ở mức `DEBUG` |
+
+## 3. Màn hình
+
+### 3.1 Cây file và Quick open
+
+- **Rail** thêm mục **Files**, ngay sau Chat. Sidebar của Files có mỗi workspace một nhóm, mỗi root một cây, nạp từng thư mục khi mở ra (`ListWorkspaceDir`).
+- Mục khớp `.gitignore` của root hoặc `files.exclude` của workspace hiện mờ; một nút ở đầu sidebar ẩn hoặc hiện chúng (mặc định ẩn). Root `ro` có nhãn "read-only".
+- **Quick open** (Ctrl/Cmd+P, cũng có nút ở đầu sidebar): một hộp tìm theo tên file trên mọi root của workspace đang chọn, so khớp mờ, tối đa 200 kết quả, bỏ qua mục khớp `.gitignore` (`FindWorkspaceFiles`, §5.1).
+
+### 3.2 Slot editor
+
+- Slot loại **`file`**. Bố cục chỉ lưu `workspace_id`, `root_name` và đường dẫn tương đối với root, không lưu nội dung ([host API §5.2](/dev-kit/core-harness/host-api#52-trạng-thái-của-app-v016), "Dữ liệu"). File không còn tồn tại thì slot hiện EmptyState.
+- Bấm một file ở cây mở nó ở slot chính, theo luật của [desktop app §5.3](/dev-kit/core-harness/desktop-app); "Open to the side" mở ở slot thường. Mở lại một file đang mở thì chỉ đưa slot đó lên.
+- **Đầu slot:** đường dẫn (root / đường dẫn), chấm "đã sửa", nhãn "read-only" kèm lý do khi có, nút Save.
+- **Editor:** số dòng, tô màu theo ngôn ngữ (gói ngôn ngữ của CodeMirror nạp theo nhu cầu, theo đuôi file), tìm và thay (Ctrl/Cmd+F, Ctrl/Cmd+H), nhảy tới dòng (Ctrl+G), lưu (Ctrl/Cmd+S). Gõ tiếng Việt qua IME phải đạt cùng tiêu chí của DA-06 (FE-E07).
+- Màu chỉ lấy từ token syntax của `theme`, cả sáng lẫn tối.
+
+### 3.3 Từ transcript
+
+Badge file trong transcript (desktop app §5.4) và tool call của vendor có đường dẫn file (đọc, sửa, ghi) có nút **Open file**: mở slot `file` ở slot thường gần chat nhất và nhảy tới dòng khi biết dòng. Đường dẫn đi qua host như FE-02; ngoài root thì báo không mở được, không có ngoại lệ FE-09 ở đây.
+
+## 4. Sửa và lưu
+
+### 4.1 Đọc
+
+`ReadWorkspaceFile` (mở rộng ở §5.1) trả thêm `version`, line ending, BOM, việc có newline cuối file hay không, và `read_only` kèm lý do (`root_read_only`, `protected_path`, `too_large`). Editor giữ `version` làm `base_version` cho lần lưu sau.
+
+### 4.2 Lưu
+
+- `WriteWorkspaceFile` nhận nội dung đầy đủ của buffer cùng `base_version`. Host chuyển line ending về đúng line ending của file, giữ BOM và newline cuối như lúc đọc, rồi ghi theo FE-04.
+- Thành công trả `version` mới; editor lấy nó làm `base_version` và bỏ chấm "đã sửa".
+- Hash trên đĩa khác `base_version` thì host trả `workspace.file_changed` kèm `version` hiện tại, không ghi gì. Editor chuyển sang banner của §4.3.
+- File đã bị xoá thì trả `workspace.file_not_found`. Giai đoạn 1 không tạo file mới, nên editor chỉ cho copy nội dung buffer.
+
+### 4.3 File đổi trên đĩa
+
+Host báo thay đổi của các file đang mở (§5.2). Khi một file đang mở đổi trên đĩa:
+
+| Buffer | Việc editor làm |
+| --- | --- |
+| Chưa sửa | Tự đọc lại và thay nội dung, giữ con trỏ và vị trí cuộn gần nhất có thể. Không hỏi |
+| Đang sửa | Banner "Changed on disk" với ba lựa chọn. **Reload**: bỏ thay đổi của user, đọc bản trên đĩa. **Compare**: mở chế độ so sánh hai bên (bản trên đĩa và buffer) bằng `@codemirror/merge`; user chép từng khối rồi lưu. **Keep mine**: giữ buffer; lần lưu kế tiếp hiện nút **Overwrite** rõ ràng, và chỉ khi bấm nút đó app mới lưu với `base_version` là bản trên đĩa vừa thấy |
+| File bị xoá | Banner "Deleted on disk"; buffer giữ nguyên, Save tắt, có nút copy nội dung |
+
+Trường hợp thường gặp là agent sửa file trong lúc user đang xem: buffer chưa sửa nên tự cập nhật theo agent.
+
+## 5. Host API
+
+### 5.1 Đọc, tìm và ghi file
+
+Thêm vào `fugue.workspace.v1`, chỉ cho principal `local` với client kind `app`, cùng luật giới hạn đường dẫn của host API §5.4:
+
+| RPC | Input | Output | Ghi chú |
+| --- | --- | --- | --- |
+| `ReadWorkspaceFile` (mở rộng) | như cũ, thêm `grant_id?` (§5.4) | như cũ, thêm `version` (SHA-256 của bytes trên đĩa), `line_ending` (`lf` \| `crlf`), `bom`, `final_newline`, `read_only`, `read_only_reason`, `size` | Thêm trường, không phá tương thích. File quá 1 MiB trả 1 MiB đầu với `truncated` và `read_only_reason = too_large`. File không phải UTF-8 hợp lệ trả `workspace.not_text` |
+| `WriteWorkspaceFile` | `command_id`, `workspace_id`, `root_name`, `path`, `base_version`, `content` (UTF-8, tối đa 1 MiB) | `version` mới | Ghi theo FE-04. Lỗi: `workspace.file_changed` (kèm `version` hiện tại), `workspace.file_read_only`, `workspace.file_not_found`, `workspace.path_outside_root`, `workspace.file_too_large`. Cùng `command_id` gửi lại trả lại kết quả lần đầu |
+| `FindWorkspaceFiles` | `workspace_id`, `query`, `limit` (tối đa 200) | Danh sách `root_name` và `path`, đã xếp hạng | So khớp mờ theo đường dẫn; bỏ qua mục khớp `.gitignore` và `files.exclude`. Host giữ danh sách file của mỗi root trong bộ nhớ và làm mới theo watcher |
+
+`ListWorkspaceDir` thêm trường `ignored` cho mỗi mục để cây file hiện mờ (§3.1).
+
+### 5.2 Báo file đổi
+
+- App khai báo các file đang mở trong mỗi cửa sổ bằng `SetOpenFiles(window_id, files[])`; mỗi lần gọi thay toàn bộ danh sách của cửa sổ đó. Host chỉ theo dõi các file đang có trong ít nhất một danh sách, tối đa 256 file, và bỏ danh sách của cửa sổ đã ngắt kết nối.
+- Topic tạm `workspace_files` phát `file_changed` với `workspace_id`, `root_name`, `path`, `version` mới hoặc `deleted = true`. Event không mang nội dung; app cần thì đọc lại. Host gộp các thay đổi liên tiếp của một file trong 100 ms.
+- Host phát cả khi chính `WriteWorkspaceFile` vừa ghi; editor bỏ qua event có `version` trùng bản nó vừa lưu.
+
+### 5.3 Language server
+
+Service mới `fugue.lang.v1`, chỉ cho principal `local` với client kind `app`:
+
+| RPC | Input | Output | Ghi chú |
+| --- | --- | --- | --- |
+| `ListLanguageServers` | `workspace_id` | Mỗi ngôn ngữ đã biết: `language`, `server` (tên lệnh), `installed`, `state` (`stopped`, `starting`, `ready`, `failed`), `consent` của workspace | Cho cài đặt workspace và dòng thông báo khi chưa có server |
+| `SetLanguageConsent` | `command_id`, `workspace_id`, `allowed` | — | FE-10. Từ chối thì không server nào chạy cho workspace đó |
+| `SyncDocument` | `workspace_id`, `root_name`, `path`, `version` (số tăng dần của buffer), `content?` | — | Gửi nội dung buffer chưa lưu cho server (`didOpen`, `didChange` gửi toàn văn bản). Gọi khi buffer đổi, gộp 300 ms; `content` rỗng cùng cờ `closed` là `didClose` |
+| `GoToDefinition` | `workspace_id`, `root_name`, `path`, `line`, `character` | Danh sách location: `root_name` và `path` (trong root), hoặc `grant_id` và đường dẫn hiển thị (ngoài root, §5.4); kèm dòng và cột | Hết 5 s thì trả `lang.timeout`. Chưa có server cho ngôn ngữ thì `lang.no_server` kèm tên lệnh nên cài |
+
+**Server đã biết.** Host giữ một bảng cố định trong code: ngôn ngữ, đuôi file, tên lệnh và argv. Lúc đầu có Go (`gopls`), TypeScript và JavaScript (`typescript-language-server --stdio`), Python (`pyright-langserver --stdio`), Rust (`rust-analyzer`). Thêm dòng vào bảng không cần sửa thiết kế. Không có cấu hình để user trỏ tới lệnh tuỳ ý trong giai đoạn 1.
+
+**Chạy server.**
+
+- Lệnh được tìm trong `PATH` của host lúc probe. Host khởi động server **theo nhu cầu**, lần đầu có `GoToDefinition` hay `SyncDocument` cho ngôn ngữ đó trong một root, và chỉ khi workspace đã đồng ý (FE-10).
+- Mỗi cặp (root, server) một process, `cwd` là root, `rootUri` là root. Env theo [tool system §7.3](/dev-kit/core-harness/tool-system#73-env-của-host): không mang secret của vault hay biến của Fugue.
+- Mọi goroutine qua `supervise.Go`. Server không nhận request nào trong 10 phút thì host dừng nó. Tối đa 4 server chạy cùng lúc trên cả host; server thứ năm dừng server ít dùng nhất.
+- Server chết thì host đánh dấu `failed`, giữ 4 KiB đuôi stderr đã che secret ở mức `DEBUG`, và khởi động lại ở request kế tiếp, tối đa 3 lần trong 5 phút.
+- Host chỉ dùng `initialize`, `initialized`, `textDocument/didOpen`, `didChange`, `didClose`, `textDocument/definition` và `shutdown`. Mọi request khác từ server (ví dụ `workspace/applyEdit`) bị từ chối; host không bao giờ để server sửa file.
+
+### 5.4 Location ngoài root
+
+- Location mà server trả về được chuẩn hoá và giải symlink. Nằm trong một root của workspace thì trả `root_name` và `path`.
+- Nằm ngoài mọi root thì host chỉ chấp nhận khi đó là file thường, văn bản UTF-8, không nằm trong danh sách chặn của tool file §2, thư mục dữ liệu hay thư mục runtime của Fugue. Khi đó host cấp một **grant** chỉ đọc cho đúng đường dẫn đó, sống 10 phút, gắn với cửa sổ đã hỏi. `ReadWorkspaceFile` nhận `grant_id` thay cho `root_name` và `path`.
+- Slot mở bằng grant là chỉ đọc và không được lưu vào bố cục. Grant hết hạn thì slot hiện EmptyState với nút đóng.
+
+## 6. Go to definition trên app
+
+- Ctrl/Cmd+click hoặc F12 trên một tên. Một kết quả thì mở luôn (cùng slot nếu cùng file, nếu không thì theo luật mở file của §3.2). Nhiều kết quả thì hiện popover danh sách đường dẫn và dòng.
+- **Back** và **Forward** (Alt+← và Alt+→ trên Linux, Ctrl+- và Ctrl+Shift+- trên macOS) đi lại giữa các vị trí đã nhảy trong cửa sổ.
+- Chưa đồng ý chạy server: dòng nhắc "Language servers can run code from this project" với nút Allow và Not now. Chưa cài server cho ngôn ngữ: dòng "No language server for Go. Install gopls to enable Go to definition." Không có fallback tìm theo chữ trong giai đoạn 1.
+
+## 7. Giới hạn
+
+- Buffer chưa lưu mất khi app đóng đột ngột hay cửa sổ bị huỷ.
+- Hai cửa sổ mở cùng một file là hai buffer riêng; cái lưu sau gặp `workspace.file_changed` như mọi thay đổi khác.
+- Language server dùng bộ nhớ riêng ngoài ngân sách RAM của app ([desktop app §9](/dev-kit/core-harness/desktop-app)); giới hạn 4 server ở §5.3 là để chặn trường hợp xấu nhất.
+
+## 8. Evidence
+
+| ID | Kiểm tra |
+| --- | --- |
+| **FE-E01** | Giới hạn đường dẫn: ghi ra ngoài root, qua `..`, qua symlink trỏ ra ngoài, vào `.git/`, vào root `ro` và vào danh sách chặn đều bị từ chối có kiểu; không file nào bị đổi |
+| **FE-E02** | Ghi có điều kiện: lưu với `base_version` cũ trả `workspace.file_changed` và không ghi; lưu đúng giữ quyền, line ending CRLF, BOM và việc thiếu newline cuối file; gửi lại cùng `command_id` không ghi lần hai |
+| **FE-E03** | Báo file đổi: một tiến trình khác sửa file đang mở thì `file_changed` đến trong 1 s; file không còn trong `SetOpenFiles` thì không có event; event không mang nội dung |
+| **FE-E04** | Editor: buffer chưa sửa tự tải lại khi file đổi; buffer đang sửa hiện banner, và không đường nào ghi đè bản trên đĩa khi user chưa bấm Overwrite. Playwright với host giả, golden sáng và tối |
+| **FE-E05** | Go to definition với language server giả (một chương trình test nói LSP qua stdio): location trong root mở đúng dòng; location ngoài root chỉ mở chỉ đọc qua grant; location trong danh sách chặn bị từ chối; `workspace/applyEdit` từ server bị từ chối và không file nào đổi |
+| **FE-E06** | Vòng đời server: không chạy khi workspace chưa đồng ý; dừng sau 10 phút không dùng (đồng hồ giả); tối đa 4 server; server chết thì khởi động lại có giới hạn |
+| **FE-E07** | Gõ tiếng Việt trong editor: Telex qua IBus (Wayland và X11) và bộ gõ macOS, cùng tiêu chí của DA-E02. Kiểm live |
+| **FE-E08** | Nội dung file và văn bản LSP không xuất hiện trong log ở mọi mức, trong lỗi hay audit metadata |
+
+## 9. Phụ thuộc
+
+- [Host API §5.4](/dev-kit/core-harness/host-api#54-đọc-file-và-cập-nhật-cấu-hình-trong-workspace-v018-v019): giới hạn đường dẫn, `ReadWorkspaceFile`, `ListWorkspaceDir`.
+- [Tool file](/dev-kit/core-harness/file-tools): danh sách chặn (§2) và cách ghi nguyên tử (§8), dùng chung một nguồn trong code.
+- [Desktop app §5.3, §5.4](/dev-kit/core-harness/desktop-app): lưới slot, badge file của transcript.
+- [UI kit §6.30](/dev-kit/core-harness/ui-kit): `CodeEditor`.
+- [Workspace](/dev-kit/core-harness/workspace): root, quyền `ro`/`rw`, `files.exclude`.
