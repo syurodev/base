@@ -15,6 +15,8 @@ Trạng thái: **v0.2, ngày 2026-11-08, thiết kế đã chốt khi chủ dự
 - giới hạn người quyết định `lead` và `policy`;
 - thêm TR-E07 và TR-E08.
 
+**v0.6 (2026-12-04), đề xuất, chờ chủ dự án duyệt, Fugue FUG-177:** delta mang `kind` của item (§5) để client dựng được item chưa có bản bền, nhờ đó `reasoning` stream được như `assistant_message`. §5 ghi rõ những gì stream: chữ của `assistant_message` và `reasoning`; input và output của tool chưa stream (hàng tool hiện khi item được ghi). Evidence TR-E09.
+
 **v0.5 (2026-12-03), chủ dự án duyệt 2026-12-03 (base-doc PR #89), Fugue FUG-167:** TR-06 đổi "bỏ có chủ đích" thành *adapt*: event đã biết thành item lặng hoặc trạng thái sống của lượt đang chạy (`VendorSession.activity`), không bị bỏ.
 
 **v0.4 (2026-12-03), chủ dự án duyệt 2026-12-03 (base-doc PR #88), Fugue FUG-133:** TR-06 gộp event lạ lặp lại thành một notice cho mỗi loại trong một phiên (có bộ đếm; tham chiếu lần lặp lại vào log `DEBUG`), và cho phép adapter bỏ có chủ đích các event sổ sách đã biết kèm log `DEBUG`; TR-E02 cập nhật.
@@ -106,6 +108,11 @@ Bảng chi tiết theo version ghim nằm trong fixture conformance ([vendor run
   - Mỗi lần phát mang **bản hiển thị** (§7, đã redact theo §8) đầy đủ tới lúc đó của từng item đang mở, theo khoá là item. Delta không bao giờ là phần tăng.
   - Hub nhờ vậy được gộp hoặc bỏ delta trung gian mà không làm mất trạng thái cuối. Kích thước mỗi delta cũng bị chặn bởi giới hạn hiển thị.
 - Khi item chốt (khối text kết thúc, tool có kết quả), actor của phiên ghi event bền `TranscriptItemRecorded` hoặc `TranscriptItemUpdated` với nội dung đầy đủ. Event bền đi qua topic `transcript:<session>`, không đi qua topic delta, và không bao giờ bị bỏ.
+- **(v0.6, FUG-177) Delta mang `kind` của item** (cùng giá trị với kind của item ở §3).
+  - Delta có thể đến trước bản bền. Client dùng `kind` để dựng item tạm đúng loại, không đoán từ nội dung.
+  - Delta mang đúng ID mà item sẽ được ghi, nên khi bản bền đến thì đó là cùng một item, không có hàng thừa.
+  - Những gì stream: chữ của `assistant_message` và của `reasoning`. Input của tool (JSON đang dựng) và output của tool **chưa** stream; hàng tool hiện khi item được ghi. Stream output của lệnh đang chạy là việc sau.
+  - Host cũ không đặt `kind` (giá trị không xác định): client giữ cách suy ra kind từ bản hiển thị như trước.
 - Client giữ bản delta của item đang mở; nhận bản bền thì thay bằng bản bền. Mất kết nối thì đọc lại từ sequence ([host API §6](/dev-kit/core-harness/host-api#6-event-stream)).
 - Vault khoá thì không phát delta. Lượt đang chạy bị interrupt theo [vendor runtime §11](/dev-kit/core-harness/vendor-runtime).
 
@@ -160,6 +167,7 @@ Bản hiển thị cắt theo ranh giới ký tự UTF-8 và được dựng sau
 | **TR-E06** | Item vượt giới hạn hiển thị ở §7 hiện bản rút gọn, bản đầy đủ đọc được qua `TranscriptItem` |
 | **TR-E07** | Nội dung và event gốc vượt giới hạn một payload được lưu phần đầu và phần cuối, có cờ đã cắt và kích thước gốc; item không bị bỏ |
 | **TR-E08** | Secret trong nội dung bị che ở trang, item, snapshot và delta, kể cả khi nằm ở chỗ cắt hoặc vắt qua hai delta; payload đã lưu vẫn là bản gốc |
+| **TR-E09** | (v0.6, FUG-177) Với từng vendor (Claude, Codex, agy): delta của khối suy nghĩ mang `kind = reasoning`, delta của câu trả lời mang `kind = assistant_message`, cả hai dưới đúng ID của item sẽ ghi và với nội dung cộng dồn; client dựng item tạm đúng loại, `reasoning` đang stream thì mở (desktop-app §5.4), và khi bản bền đến thì không còn item tạm nào. Input JSON của tool không bao giờ hiện thành chữ |
 
 ## 10. Phụ thuộc
 
