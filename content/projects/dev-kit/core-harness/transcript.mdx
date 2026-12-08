@@ -15,7 +15,7 @@ Trạng thái: **v0.2, ngày 2026-11-08, thiết kế đã chốt khi chủ dự
 - giới hạn người quyết định `lead` và `policy`;
 - thêm TR-E07 và TR-E08.
 
-**v0.6 (2026-12-04), đề xuất, chờ chủ dự án duyệt, Fugue FUG-177:** delta mang `kind` của item (§5) để client dựng được item chưa có bản bền, nhờ đó `reasoning` stream được như `assistant_message`. §5 ghi rõ những gì stream: chữ của `assistant_message` và `reasoning`; input và output của tool chưa stream (hàng tool hiện khi item được ghi). Evidence TR-E09.
+**v0.7 (2026-12-08), đề xuất, chờ chủ dự án duyệt, Fugue FUG-238:** item `subagent` mang tiến trình thật (§3). Metadata thêm id task của vendor, cờ `background`, số bước, tên tool gần nhất và thời lượng; trạng thái thêm `cancelled` được dùng cho subagent bị dừng. Ánh xạ Claude (§4) nhận cả tool `Agent` lẫn `Task`, và cập nhật item từ `task_started`, `task_progress`, `task_notification`. Item của một lượt đã kết thúc vẫn nhận revision mới (§5), nên subagent chạy nền kết thúc muộn cập nhật đúng hàng của nó. **v0.6 (2026-12-04), đề xuất, chờ chủ dự án duyệt, Fugue FUG-177:** delta mang `kind` của item (§5) để client dựng được item chưa có bản bền, nhờ đó `reasoning` stream được như `assistant_message`. §5 ghi rõ những gì stream: chữ của `assistant_message` và `reasoning`; input và output của tool chưa stream (hàng tool hiện khi item được ghi). Evidence TR-E09.
 
 **v0.5 (2026-12-03), chủ dự án duyệt 2026-12-03 (base-doc PR #89), Fugue FUG-167:** TR-06 đổi "bỏ có chủ đích" thành *adapt*: event đã biết thành item lặng hoặc trạng thái sống của lượt đang chạy (`VendorSession.activity`), không bị bỏ.
 
@@ -58,7 +58,7 @@ Ngoài phạm vi: tìm kiếm toàn văn (C), export (C), rewind và fork (H-15)
 | `turn_diff` (v0.3) | trạng thái (`complete`, `partial`, `unavailable`, `expired`), số file theo loại, số dòng thêm và bớt, cờ `overlapped` | Danh sách đường dẫn kèm loại và số dòng; nội dung diff đọc riêng theo file ([git guard §3.2](/dev-kit/core-harness/git-guard#32-item-turn_diff)) |
 | `approval` | loại yêu cầu, quyết định, người quyết định (`user`, `policy`, `lead`), receipt | Nội dung yêu cầu |
 | `plan` | số bước, bước đang làm | Danh sách bước |
-| `subagent` | trạng thái | Tên, mô tả và kết quả do vendor báo |
+| `subagent` | trạng thái (`pending`, `running`, `succeeded`, `failed`, `cancelled`, `unknown`), id task của vendor, cờ `background`, số bước, tên tool gần nhất, thời lượng (v0.7) | Tên, mô tả và kết quả do vendor báo |
 | `command` | nguồn (`vendor`, `fugue`) | Tên slash command, tham số |
 | `team_proposal` | proposal ID, số agent, quyết định (`pending`, `approved`, `approved_edited`, `solo`, `rejected`) | Kế hoạch đội: vai trò, model, task, phụ thuộc ([orchestration §5.3](/dev-kit/core-harness/orchestration#53-đề-xuất-và-duyệt)) |
 | `task_link` | task ID, agent ID, trạng thái ([orchestration](/dev-kit/core-harness/orchestration)) | Tóm tắt kết quả |
@@ -86,7 +86,7 @@ Người quyết định của `approval`:
 | Claude `user` mang `tool_result` | Cập nhật `tool_call` (output, trạng thái) |
 | Claude tool `Edit`, `Write`, `MultiEdit` | `tool_call` cộng `file_change` (diff tính từ input) |
 | Claude `TodoWrite` | `plan` |
-| Claude `Task` (subagent) | `subagent` |
+| Claude `Agent` hoặc `Task` (subagent), cùng `system/task_started`, `task_progress`, `task_notification` (v0.7) | `subagent`: tạo khi gọi tool, cập nhật tiến trình và kết thúc từ ba frame task; biên nhận khởi chạy của subagent chạy nền không phải kết quả ([vendor runtime §5.1.1](/dev-kit/core-harness/vendor-runtime#511-event-phụ-của-claude-v015-fug-167)) |
 | Claude `result` | Kết thúc lượt, `usage` |
 | Claude `rate_limit_event` | `quota` |
 | Codex `item/*` loại `agentMessage`, `reasoning` | `assistant_message`, `reasoning` |
@@ -113,6 +113,7 @@ Bảng chi tiết theo version ghim nằm trong fixture conformance ([vendor run
   - Delta mang đúng ID mà item sẽ được ghi, nên khi bản bền đến thì đó là cùng một item, không có hàng thừa.
   - Những gì stream: chữ của `assistant_message` và của `reasoning`. Input của tool (JSON đang dựng) và output của tool **chưa** stream; hàng tool hiện khi item được ghi. Stream output của lệnh đang chạy là việc sau.
   - Host cũ không đặt `kind` (giá trị không xác định): client giữ cách suy ra kind từ bản hiển thị như trước.
+- **(v0.7, FUG-238) Item của lượt đã kết thúc vẫn được cập nhật.** Một subagent chạy nền sống lâu hơn lượt đã gọi nó; tiến trình và kết thúc của nó là các revision mới của đúng item đó (cùng `item_id`, `seq`, `turn_id`), không mở lượt mới. Revision tiến trình bị throttle (tối đa một lần cho vài giây) cộng một revision lúc bắt đầu và một lúc kết thúc, không phải một cho mỗi frame của vendor.
 - Client giữ bản delta của item đang mở; nhận bản bền thì thay bằng bản bền. Mất kết nối thì đọc lại từ sequence ([host API §6](/dev-kit/core-harness/host-api#6-event-stream)).
 - Vault khoá thì không phát delta. Lượt đang chạy bị interrupt theo [vendor runtime §11](/dev-kit/core-harness/vendor-runtime).
 
