@@ -382,7 +382,7 @@ Phiên `detached` hoặc `closed` resume được khi user yêu cầu (VR-10), q
   | `host_stop`, không lượt nào dở | không |
   | `user_request` | không |
   | `vendor_exit` mã `0` | không |
-  | `vendor_exit` mã khác `0` | có: "<Vendor> exited (code N)" |
+  | `vendor_exit` mã khác `0` | có: `"<Vendor> exited (code N)"` |
   | `vendor_exit` mà client không đọc được mã (notice chưa tải hoặc vault khoá) | có (không chứng minh được là sạch) |
   | `actor_failure` | có |
   | `detached` (host khởi động lại khi phiên đang chạy, tức crash) | có |
