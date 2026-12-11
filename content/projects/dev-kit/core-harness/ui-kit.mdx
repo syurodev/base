@@ -562,7 +562,7 @@ Ghi lại yêu cầu để không ai dùng tạm control sai chỗ:
 - **DataGrid**: ảo hoá cả hàng lẫn cột, cột ghim, đổi bề rộng cột, chọn ô và vùng, copy theo giá trị gốc, sửa ô khi module cho phép, sắp xếp có chỉ báo, đơn vị trong tiêu đề cột.
 - **CodeEditor**: tô màu theo các role syntax của `theme`, số dòng, tìm và thay, nhiều con trỏ là tùy chọn, gõ tiếng Việt qua lõi UK-08, gợi ý do module cung cấp.
 
-**CodeEditor (H-61, chủ dự án duyệt 2026-12-04, base-doc PR #96):** dùng CodeMirror 6, thiết kế cùng [editor file](/dev-kit/core-harness/file-editor) (FE-01); gói ngôn ngữ nạp theo nhu cầu, màu theo token syntax của `theme`, so sánh hai bên bằng `@codemirror/merge`.
+**CodeEditor (H-61, chủ dự án duyệt 2026-12-04, base-doc PR #96):** dùng CodeMirror 6, thiết kế cùng [editor file](/dev-kit/core-harness/file-editor) (FE-01); gói ngôn ngữ nạp theo nhu cầu, màu theo token syntax của `theme`, so sánh hai bên bằng `@codemirror/merge`. **v0.2 (2026-12-11, đề xuất):** `CodeEditor` chỉ mount khi user bấm Edit trên tab của slot File; trình xem chỉ đọc vẫn dùng highlighter trong worker và không mount CodeMirror.
 
 DataGrid được thiết kế chi tiết cùng module đầu tiên cần nó (database hoặc API client); CodeEditor theo editor file ở trên. Trước đó không dùng TextArea thay CodeEditor cho query hay body.
 
