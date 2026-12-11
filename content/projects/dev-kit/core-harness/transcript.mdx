@@ -19,6 +19,8 @@ Trạng thái: **v0.2, ngày 2026-11-08, thiết kế đã chốt khi chủ dự
 
 **v0.5 (2026-12-03), chủ dự án duyệt 2026-12-03 (base-doc PR #89), Fugue FUG-167:** TR-06 đổi "bỏ có chủ đích" thành *adapt*: event đã biết thành item lặng hoặc trạng thái sống của lượt đang chạy (`VendorSession.activity`), không bị bỏ.
 
+**v0.5 (2026-12-12), đề xuất, chờ chủ dự án duyệt, Fugue FUG-242:** một lần gọn ngữ cảnh là một item `notice` duy nhất đổi mã tại chỗ (`status` → `compacted` hoặc `compact_failed`) qua revision (§3, [vendor runtime §5.1.1](/dev-kit/core-harness/vendor-runtime)).
+
 **v0.4 (2026-12-03), chủ dự án duyệt 2026-12-03 (base-doc PR #88), Fugue FUG-133:** TR-06 gộp event lạ lặp lại thành một notice cho mỗi loại trong một phiên (có bộ đếm; tham chiếu lần lặp lại vào log `DEBUG`), và cho phép adapter bỏ có chủ đích các event sổ sách đã biết kèm log `DEBUG`; TR-E02 cập nhật.
 
 **v0.3 (2026-11-11), chờ duyệt**: thêm kind `turn_diff` (§3) cho diff theo lượt của [git guard](/dev-kit/core-harness/git-guard) (H-50) và mã notice `possible_secret`.
@@ -64,7 +66,7 @@ Ngoài phạm vi: tìm kiếm toàn văn (C), export (C), rewind và fork (H-15)
 | `task_link` | task ID, agent ID, trạng thái ([orchestration](/dev-kit/core-harness/orchestration)) | Tóm tắt kết quả |
 | `usage` | token vào, ra, cache; chi phí nếu vendor báo | — |
 | `quota` | account ID, cửa sổ, mức đã dùng, thời điểm reset | — |
-| `notice` | mức (`info`, `warning`, `error`), mã (v0.3 thêm `possible_secret`) | Text; với `possible_secret` là danh sách kết quả đã che ([git guard §3.3](/dev-kit/core-harness/git-guard#33-quét-cuối-lượt)) |
+| `notice` | mức (`info`, `warning`, `error`), mã (v0.3 thêm `possible_secret`; v0.5 thêm `status`, `compacted`, `compact_failed`) | Text; với `possible_secret` là danh sách kết quả đã che ([git guard §3.3](/dev-kit/core-harness/git-guard#33-quét-cuối-lượt)). **(v0.5, FUG-242)** Một lần gọn ngữ cảnh là một notice: `status` với chữ `compacting` là trạng thái đang chạy, `compacted` là đã xong, `compact_failed` là stream kết thúc khi chưa xong. Host đổi mã bằng cách nâng revision của chính item đó (cùng `id`, cùng lượt); status lặp lại chỉ nâng revision. Revision giữ nguyên trong audit, chỉ phần hiển thị gộp |
 
 Mỗi item có: `item_id`, `session_id`, `turn_id`, `kind`, `seq` (sequence lúc tạo), `revision` tăng mỗi lần cập nhật, `created_at`, `updated_at`, tham chiếu tới event gốc (TR-05), và hai cờ của TR-09 (`content_truncated`, `raw_truncated`) kèm kích thước gốc.
 
