@@ -135,18 +135,18 @@ Service mới `fugue.lang.v1`, chỉ cho principal `local` với client kind `ap
 | RPC | Input | Output | Ghi chú |
 | --- | --- | --- | --- |
 | `ListLanguageServers` | `workspace_id` | Mỗi ngôn ngữ đã biết: `language`, `server` (tên lệnh), `installed`, `state` (`stopped`, `starting`, `ready`, `failed`), `consent` của workspace | Cho cài đặt workspace và dòng thông báo khi chưa có server |
-| `SetLanguageConsent` | `command_id`, `workspace_id`, `allowed` | — | FE-10. Từ chối thì không server nào chạy cho workspace đó |
-| `SyncDocument` | `workspace_id`, `root_name`, `path`, `version` (số tăng dần của buffer), `content?` | — | Gửi nội dung buffer chưa lưu cho server (`didOpen`, `didChange` gửi toàn văn bản). Gọi khi buffer đổi, gộp 300 ms; `content` rỗng cùng cờ `closed` là `didClose` |
+| `SetLanguageConsent` | `command_id`, `workspace_id`, `allowed` | — | FE-10. Từ chối thì không server nào chạy cho workspace đó và server đang chạy của workspace dừng ngay. Lựa chọn nằm ở `policy.language_servers` (`ask` \| `allow` \| `deny`, mặc định `ask`) trong `fugue.toml` của workspace; sửa tay ngoài app là thay đổi chính sách nên phải xác nhận như mọi khoá `policy.*`. Khi đang có thay đổi cấu hình chờ xác nhận thì RPC này bị từ chối, để không nhận thay đổi đó mà user chưa thấy |
+| `SyncDocument` | `workspace_id`, `root_name`, `path`, `version` (số tăng dần của buffer), `content?` | — | Gửi nội dung buffer chưa lưu cho server (`didOpen`, `didChange` gửi toàn văn bản). App gọi ngay trước mỗi `GoToDefinition` khi buffer đang sửa, và gửi `closed` khi buffer đã lưu hoặc tab rời editor, nên server luôn trả lời theo văn bản đang hiện (v0.2 ghi "khi buffer đổi, gộp 300 ms": chưa làm, vì chỉ go to definition cần nội dung). `content` rỗng cùng cờ `closed` là `didClose`; `didClose` không bao giờ khởi động server. Tối đa 1 MiB mỗi văn bản và 64 tài liệu mở mỗi server |
 | `GoToDefinition` | `workspace_id`, `root_name`, `path`, `line`, `character` | Danh sách location: `root_name` và `path` (trong root), hoặc đường dẫn tuyệt đối (ngoài root, §5.4); kèm dòng và cột | Hết 5 s thì trả `lang.timeout`. Chưa có server cho ngôn ngữ thì `lang.no_server` kèm tên lệnh nên cài |
 
-**Server đã biết.** Host giữ một bảng cố định trong code: ngôn ngữ, đuôi file, tên lệnh và argv. Lúc đầu có Go (`gopls`), TypeScript và JavaScript (`typescript-language-server --stdio`), Python (`pyright-langserver --stdio`), Rust (`rust-analyzer`). Thêm dòng vào bảng không cần sửa thiết kế. Không có cấu hình để user trỏ tới lệnh tuỳ ý trong giai đoạn 1.
+**Server đã biết.** Host giữ một bảng cố định trong code: ngôn ngữ, đuôi file, tên lệnh và argv. Lúc đầu có Go (`gopls`), TypeScript và JavaScript (`typescript-language-server --stdio`), Python (`pyright-langserver --stdio`), Rust (`rust-analyzer`) và C/C++ (`clangd`). Thêm dòng vào bảng không cần sửa thiết kế. Không có cấu hình để user trỏ tới lệnh tuỳ ý trong giai đoạn 1.
 
 **Chạy server.**
 
 - Lệnh được tìm trong `PATH` của host lúc probe. Host khởi động server **theo nhu cầu**, lần đầu có `GoToDefinition` hay `SyncDocument` cho ngôn ngữ đó trong một root, và chỉ khi workspace đã đồng ý (FE-10).
 - Mỗi cặp (root, server) một process, `cwd` là root, `rootUri` là root. Env theo [tool system §7.3](/dev-kit/core-harness/tool-system#73-env-của-host): không mang secret của vault hay biến của Fugue.
 - Mọi goroutine qua `supervise.Go`. Server không nhận request nào trong 10 phút thì host dừng nó. Tối đa 4 server chạy cùng lúc trên cả host; server thứ năm dừng server ít dùng nhất.
-- Server chết thì host đánh dấu `failed`, giữ 4 KiB đuôi stderr đã che secret ở mức `DEBUG`, và khởi động lại ở request kế tiếp, tối đa 3 lần trong 5 phút.
+- Server chết thì host khởi động lại ở request kế tiếp, sau thời gian chờ 1 s, 2 s, 4 s (nhân đôi theo số lần chết trong cửa sổ), tối đa 3 lần khởi động lại trong 5 phút. Lần chết thứ tư thì key là `failed` (`lang.server_failed`) cho tới khi hết cửa sổ 5 phút. Host **không giữ và không log stderr** của server, ở mọi mức: stderr có thể trích văn bản file (FE-12, FE-E08); log chỉ có id, tên method, kích thước và mã lỗi. Mỗi message từ server tối đa 4 MiB (`Content-Length` lớn hơn thì ngắt kết nối), mỗi câu trả lời lấy tối đa 50 location.
 - Host chỉ dùng `initialize`, `initialized`, `textDocument/didOpen`, `didChange`, `didClose`, `textDocument/definition` và `shutdown`. Mọi request khác từ server (ví dụ `workspace/applyEdit`) bị từ chối; host không bao giờ để server sửa file.
 
 ### 5.4 Location ngoài root
