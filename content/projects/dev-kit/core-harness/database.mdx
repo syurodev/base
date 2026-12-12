@@ -5,7 +5,7 @@ description: H-59 — module Database cho user và agent trên một engine phí
 
 # Module Database
 
-Trạng thái: **v0.1 (2026-12-13), chủ dự án duyệt thiết kế (FUG-283, 2026-12-13); các dòng đánh dấu đề xuất chờ duyệt.** Fugue FUG-283 và FUG-284. Mảng H-59 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map). Dùng [cấu hình SSH](/dev-kit/core-harness/ssh) (H-62) cho kết nối qua bastion, [editor file](/dev-kit/core-harness/file-editor) (H-61) cho file `.sql`, và [an toàn nội dung](/dev-kit/core-harness/content-safety) cho dữ liệu đưa tới agent.
+Trạng thái: **v0.1 (2026-12-13), chủ dự án duyệt (FUG-283, 2026-12-13).** Fugue FUG-283 và FUG-284. Mảng H-59 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map). Dùng [cấu hình SSH](/dev-kit/core-harness/ssh) (H-62) cho kết nối qua bastion, [editor file](/dev-kit/core-harness/file-editor) (H-61) cho file `.sql`, và [an toàn nội dung](/dev-kit/core-harness/content-safety) cho dữ liệu đưa tới agent.
 
 ## 1. Mục đích và hai đối tượng
 
@@ -36,7 +36,7 @@ Hai đối tượng dùng **một engine phía host** (`internal/database`); lu�
 | DB-03 | **User không bao giờ bị chặn, chỉ bị cảnh báo**: `prod` có nhãn đỏ và một lần cảnh báo trước khi ghi (tắt được theo từng kết nối, mặc định bật); bảng không khoá chính vẫn sửa được kèm cảnh báo; không có timeout query mặc định |
 | DB-04 | Agent đọc tự do trong transaction `READ ONLY`, tối đa **200 dòng và 32 KB**; giá trị giống secret và cột user đánh dấu nhạy cảm được che |
 | DB-05 | **Mọi lần ghi của agent qua hộp duyệt.** Ghi bị từ chối ngay trên `prod` và mọi nhãn khác `dev`, `uat`, `stg` (fail closed); `uat` hành xử như `stg`; `dev`, `uat`, `stg` đi tới duyệt |
-| DB-06 | Nhãn môi trường là `dev`, `uat`, `stg`, `prod` hoặc nhãn tuỳ biến. **Kết nối mới không có nhãn mặc định**: user phải chọn một nhãn trước khi lưu (*đề xuất, chờ chủ dự án duyệt*). **Nhãn lạ** là mọi nhãn khác `dev`, `uat`, `stg`. `uat` là nhãn dựng sẵn mới trong `internal/environments`, hành xử như `stg` |
+| DB-06 | Nhãn môi trường là `dev`, `uat`, `stg`, `prod` hoặc nhãn tuỳ biến. **Kết nối mới không có nhãn mặc định**: user phải chọn một nhãn trước khi lưu (chủ dự án duyệt 2026-12-13). **Nhãn lạ** là mọi nhãn khác `dev`, `uat`, `stg`. `uat` là nhãn dựng sẵn mới trong `internal/environments`, hành xử như `stg` |
 | DB-07 | Query là file `.sql` thường trong workspace, mở trong editor file có sẵn, thêm **thanh kết nối**. Lựa chọn kết nối của file được nhớ trong app state, **không** ghi vào file (không có comment header) |
 | DB-08 | Form kết nối có tab **General** (URL hoặc từng trường, nhận URL `jdbc:`; lưu mật khẩu Forever, Until restart hoặc Never), **SSH/SSL** (cấu hình SSH dùng chung, SSL mode, file CA, chứng chỉ và khoá client), **Schemas** và **Advanced** (cột nhạy cảm). Tab General có Connection type `default` hoặc `URL only` và dropdown Database lấy từ `ListDatabases` (vẫn gõ tay được). Mọi kết nối có màu, comment và hành động Duplicate |
 | DB-09 | Mật khẩu và mật khẩu khoá client là secret ref tới `internal/secretstore`, `save_mode` như SSH-03. Không có DSN hay mật khẩu trong record, log hay lỗi |
@@ -49,7 +49,7 @@ Hai đối tượng dùng **một engine phía host** (`internal/database`); lu�
 | DB-16 | Lịch sử query được **seal** sau vault, giữ 30 ngày hoặc 10.000 mục mỗi kết nối, giới hạn nào đến trước |
 | DB-17 | Tool agent: `fugue_db_connections`, `fugue_db_schema`, `fugue_db_query`, `fugue_db_explain`, `fugue_db_execute` (§9) |
 | DB-18 | Kết quả database tới agent là **dữ liệu không tin cậy** theo content-safety; việc ghi luôn cần duyệt dù nội dung dữ liệu nói gì |
-| DB-19 | Kết nối thuộc scope Global hoặc Workspace như cấu hình SSH; kết nối qua SSH dùng `Forward` của [H-62](/dev-kit/core-harness/ssh). Kết nối Global chỉ được tham chiếu cấu hình SSH Global (*đề xuất, chờ chủ dự án duyệt*) |
+| DB-19 | Kết nối thuộc scope Global hoặc Workspace như cấu hình SSH; kết nối qua SSH dùng `Forward` của [H-62](/dev-kit/core-harness/ssh). Kết nối Global chỉ được tham chiếu cấu hình SSH Global (chủ dự án duyệt 2026-12-13) |
 | DB-20 | Mọi secret, DSN, tên host và SQL không vào log, lỗi, proto response hay crash report; text lỗi của server được làm sạch trước khi ra ngoài |
 | DB-21 | Một **classifier** của riêng Fugue (`internal/database/classify`) phân mỗi statement thành `read`, `write`, `ddl` hoặc `unknown`. Với user nó chỉ dùng cho cảnh báo; với agent nó là **giới hạn cứng** |
 
@@ -57,7 +57,7 @@ Hai đối tượng dùng **một engine phía host** (`internal/database`); lu�
 
 - **`Driver`**: interface chung với hai cài đặt, `postgres` (pgx v5, `pgxpool`) và `mysql` (go-sql-driver/mysql). Package không import app hay hostapi (luật `internal/arch`).
 - **Pool** do một actor quản lý; theo dõi tín hiệu vault khoá: đóng mọi pool và bỏ mật khẩu chỉ nằm trong RAM. Goroutine được giám sát, thời gian dùng clock inject.
-- **SSL mode**: `disable`, `require`, `verify-ca`, `verify-full`. `verify-ca` kiểm chuỗi với file CA đã cho, hoặc kho của hệ điều hành khi không có; `verify-full` kiểm thêm tên host, và với tunnel kiểm theo **host thật** của database (đặt `ServerName` tường minh), không phải `127.0.0.1`. File chứng chỉ và khoá client là file thường tối đa **1 MiB**, đọc mới mỗi lần và zero sau khi dùng. *Mặc định `require` cho host không phải loopback: **đề xuất, chờ chủ dự án duyệt**.*
+- **SSL mode**: `disable`, `require`, `verify-ca`, `verify-full`. `verify-ca` kiểm chuỗi với file CA đã cho, hoặc kho của hệ điều hành khi không có; `verify-full` kiểm thêm tên host, và với tunnel kiểm theo **host thật** của database (đặt `ServerName` tường minh), không phải `127.0.0.1`. File chứng chỉ và khoá client là file thường tối đa **1 MiB**, đọc mới mỗi lần và zero sau khi dùng. Mặc định `require` cho host không phải loopback (chủ dự án duyệt 2026-12-13).
 - **Tunnel qua H-62**: kết nối có cấu hình SSH gọi `Forward(configID, host, port)` và dial địa chỉ loopback trả về; `release` khi pool đóng.
 - **Cấu hình dựng bằng struct**: pgx dùng `pgconn.Config`, không format chuỗi DSN chứa mật khẩu (lỗi parse của pgx có thể lặp lại input). Cần bản pgx sau CVE-2024-27304 (sửa ở 5.5.4); lấy bản mới nhất và chạy `govulncheck`.
 - **MySQL** dựng `mysql.Config` với `AllowAllFiles=false` và không bao giờ đăng ký handler LOCAL INFILE; `AllowCleartextPasswords=false`; `AllowOldPasswords=false`; `MultiStatements=false` mặc định; `InterpolateParams=false`; TLS theo cài đặt SSL.
@@ -70,9 +70,9 @@ Hai đối tượng dùng **một engine phía host** (`internal/database`); lu�
 | `name`, `engine`, `host`, `port`, `database`, `user` | `engine` là `postgres` hoặc `mysql` (MariaDB dùng `mysql`); ví dụ host `db.example.internal` |
 | `auth` | `user_password` hoặc `none` |
 | `password_secret`, `save_mode` | `save_mode`: Forever, Until restart, Never (DB-09) |
-| `ssh_config_id` | Tuỳ chọn, tham chiếu cấu hình SSH. Form cảnh báo khi `auth = none` đi cùng tunnel SSH, vì cổng loopback truy cập được từ mọi process local (*đề xuất, chờ chủ dự án duyệt*) |
+| `ssh_config_id` | Tuỳ chọn, tham chiếu cấu hình SSH. Form cảnh báo khi `auth = none` đi cùng tunnel SSH, vì cổng loopback truy cập được từ mọi process local (chủ dự án duyệt 2026-12-13) |
 | SSL | `mode` (`disable`, `require`, `verify-ca`, `verify-full`), đường dẫn file CA, chứng chỉ client, khoá client, và secret ref cho mật khẩu khoá client |
-| `env_label` | `dev`, `uat`, `stg`, `prod` hoặc tuỳ biến; **bắt buộc chọn, không có mặc định** (DB-06; *đề xuất, chờ chủ dự án duyệt*) |
+| `env_label` | `dev`, `uat`, `stg`, `prod` hoặc tuỳ biến; **bắt buộc chọn, không có mặc định** (DB-06; chủ dự án duyệt 2026-12-13) |
 | `color`, `comment` | Màu và ghi chú của user |
 | `schema_filter` | Database và schema hiện ở cây |
 | `sensitive_columns` | Mẫu `schema.table.column` user đánh dấu nhạy cảm |
@@ -246,7 +246,7 @@ Baseline của epic: secret chỉ là `redact.Secret`; không mật khẩu, DSN,
 | **DB-E01** | Kết nối thật tới PostgreSQL 17 và MySQL 8 (service container trong CI), trực tiếp và qua server SSH giả của H-62; bỏ qua khi máy local không có Docker. `TestConnection` đi đủ các bước và trả phiên bản server |
 | **DB-E02** | Bảo mật kết nối: server MySQL giả đòi `LOCAL INFILE` bị từ chối; đòi xác thực cleartext bị từ chối; `verify-full` fail khi sai tên host qua tunnel; vault khoá đóng mọi pool |
 | **DB-E03** | `ParseConnectionUrl`: `postgres://`, `postgresql://`, `mysql://`, `jdbc:postgresql://`, `jdbc:mysql://`, có mật khẩu, có `sslmode`; mật khẩu không bao giờ có trong log, lỗi hay response kể cả khi parse lỗi; có fuzz |
-| **DB-E04** | Kết nối mới không có nhãn mặc định, không lưu được khi chưa chọn nhãn (*đề xuất, chờ chủ dự án duyệt*); `uat` hành xử như `stg`; nhãn khác `dev`, `uat`, `stg` bị agent ghi từ chối và hiện cảnh báo prod cho user |
+| **DB-E04** | Kết nối mới không có nhãn mặc định, không lưu được khi chưa chọn nhãn (chủ dự án duyệt 2026-12-13); `uat` hành xử như `stg`; nhãn khác `dev`, `uat`, `stg` bị agent ghi từ chối và hiện cảnh báo prod cho user |
 | **DB-E05** | Classifier: CTE có write, `;` trong dollar quote, mánh comment, comment thực thi `/*! ... */` của MySQL thành `unknown`; có fuzz |
 | **DB-E06** | Query: phân trang, mọi kiểu giá trị theo bảng golden của cả hai engine, nhiều result set, cursor hết hạn trên clock giả, tách biệt session (`SET` ở session này không thấy ở session khác) |
 | **DB-E07** | Huỷ `pg_sleep` hoặc `SLEEP` chạy lâu; transaction mở qua nhiều lời gọi; đóng tab huỷ query |
@@ -267,7 +267,7 @@ Baseline của epic: secret chỉ là `redact.Secret`; không mật khẩu, DSN,
 | **DB-E25** | Export tới đường dẫn là thư mục, thiết bị hoặc symlink thoát ra ngoài thư mục đã chọn bị từ chối |
 | **DB-E26** | Trường URL không được lưu khi còn mật khẩu và mật khẩu không còn trong state React; client không bao giờ dựng SQL; nội dung dán được parse như dữ liệu; không secret nào ở console hay telemetry |
 | **DB-E27** | `fugue_db_explain` với `(ANALYZE) DELETE ...`, `ANALYZE UPDATE ...` và explain của statement ghi đều bị từ chối và dòng dữ liệu không đổi; giới hạn 30 lần mỗi phút tính chung mọi tool `fugue_db_*` |
-| **DB-E28** | Pool không đóng vì idle khi còn session mở; kết nối Global không tham chiếu được cấu hình SSH Workspace (*đề xuất, chờ chủ dự án duyệt*) |
+| **DB-E28** | Pool không đóng vì idle khi còn session mở; kết nối Global không tham chiếu được cấu hình SSH Workspace (chủ dự án duyệt 2026-12-13) |
 | **DB-E22** | Hiệu năng: cuộn 50.000 dòng với 30 cột không có long task trên 50 ms và app dưới ngân sách RAM 1 GB |
 | **DB-E23** | Shot sáng và tối: cây kết nối với ba kết nối và nhãn, tab General, SSH/SSL với tunnel và verify-full, Test đạt, Test lỗi ở bước SSH, tab Schemas, workbench dữ liệu, cell viewer JSON, tab DDL, FK jump, dừng ở 50.000 dòng, file có thanh kết nối, hai tab kết quả một tab ghim, lỗi có nhảy tới vị trí, transaction mở, cảnh báo prod, completion, lịch sử, sửa ô, ba thay đổi chờ, Preview SQL, hộp cảnh báo prod, xung đột, panel đồng hành, thẻ duyệt trên `stg`, từ chối trên `prod`, Ask agent |
 | **DB-E24** | `govulncheck` sạch cho `internal/database`; `bun audit` sạch cho phần desktop; `task arch` đạt; pgx, go-sql-driver/mysql và `@codemirror/lang-sql` được ghim |

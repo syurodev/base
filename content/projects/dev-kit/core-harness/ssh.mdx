@@ -5,7 +5,7 @@ description: H-62 — danh sách cấu hình SSH dùng chung (Database, sau này
 
 # Cấu hình SSH
 
-Trạng thái: **v0.1 (2026-12-13), chủ dự án duyệt thiết kế (FUG-283, 2026-12-13); các dòng đánh dấu đề xuất chờ duyệt.** Fugue FUG-283 và FUG-284. Mảng H-62 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map). Trang này là nền SSH cho [module Database](/dev-kit/core-harness/database) (H-59); Terminal (H-54) và API client (H-58) sẽ dùng lại sau.
+Trạng thái: **v0.1 (2026-12-13), chủ dự án duyệt (FUG-283, 2026-12-13).** Fugue FUG-283 và FUG-284. Mảng H-62 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map). Trang này là nền SSH cho [module Database](/dev-kit/core-harness/database) (H-59); Terminal (H-54) và API client (H-58) sẽ dùng lại sau.
 
 ## 1. Mục đích và phạm vi
 
@@ -47,7 +47,7 @@ Owner là package mới `internal/sshconn` (mô hình, store và tunnel), đư�
 | Trường | Ghi chú |
 | --- | --- |
 | `id` | ULID từ cổng ID được inject |
-| `name` | Tối đa 100 rune, chỉ ký tự in được; duy nhất trong scope (*đề xuất, chờ chủ dự án duyệt*) |
+| `name` | Tối đa 100 rune, chỉ ký tự in được; duy nhất trong scope (chủ dự án duyệt 2026-12-13) |
 | `host`, `port`, `user` | `host` là hostname hoặc IP, ví dụ `bastion.example.internal`, không có khoảng trắng, ký tự điều khiển hay `-` đứng đầu; `port` 1 đến 65535, mặc định 22; `user` theo cùng luật ký tự của `host` |
 | `auth` | `KEY_FILE`, `AGENT`, `PASSWORD` |
 | `key_path` | Đường dẫn tuyệt đối hoặc bắt đầu bằng `~/`; lưu đúng như nhập; không bao giờ lưu nội dung file |
@@ -110,11 +110,11 @@ Fingerprint và mọi chuỗi do server gửi chỉ hiện dạng text, đã b�
 
 | RPC | Ghi chú |
 | --- | --- |
-| `List` | Theo scope; vault khoá thì chỉ `id`, `name`, scope (*đề xuất, chờ chủ dự án duyệt*) |
+| `List` | Theo scope; vault khoá thì chỉ `id`, `name`, scope (chủ dự án duyệt 2026-12-13) |
 | `Get` | Chi tiết, chỉ có `has_secret`, không secret hay nội dung file khoá |
 | `Save` | Tạo hoặc cập nhật; kèm `redact.Secret` tuỳ chọn |
 | `Delete` | Trả danh sách nơi dùng; xoá được xác nhận bằng cờ |
-| `Duplicate` | Nhân bản cấu hình, không sao chép secret (*đề xuất, chờ chủ dự án duyệt*) |
+| `Duplicate` | Nhân bản cấu hình, không sao chép secret (chủ dự án duyệt 2026-12-13) |
 | `ImportCandidates` | Đọc `~/.ssh/config` như §6; chỉ đọc, không ghi |
 | `Test` | `Test(configID)` báo tiến trình qua các bước **DNS, TCP, handshake, host key, auth, jump, channel**; kết quả nêu bước thất bại |
 | `TrustHostKey` | `TrustHostKey(configID, fingerprint)` |
