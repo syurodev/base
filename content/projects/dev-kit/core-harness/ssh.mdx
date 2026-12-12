@@ -5,7 +5,7 @@ description: H-62 — danh sách cấu hình SSH dùng chung (Database, sau này
 
 # Cấu hình SSH
 
-Trạng thái: **v0.1 (2026-12-13), chủ dự án duyệt, Fugue FUG-283 và FUG-284.** Mảng H-62 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map). Trang này là nền SSH cho [module Database](/dev-kit/core-harness/database) (H-59); Terminal (H-54) và API client (H-58) sẽ dùng lại sau.
+Trạng thái: **v0.1 (2026-12-13), chủ dự án duyệt thiết kế (FUG-283, 2026-12-13); các dòng đánh dấu đề xuất chờ duyệt.** Fugue FUG-283 và FUG-284. Mảng H-62 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map). Trang này là nền SSH cho [module Database](/dev-kit/core-harness/database) (H-59); Terminal (H-54) và API client (H-58) sẽ dùng lại sau.
 
 ## 1. Mục đích và phạm vi
 
@@ -30,7 +30,7 @@ Một danh sách **cấu hình SSH** duy nhất, mỗi cấu hình là một đ�
 | SSH-05 | Fugue **không bao giờ ghi** `known_hosts` hay `~/.ssh/config` của user; `TrustHostKey` chỉ lưu fingerprint vào cấu hình |
 | SSH-06 | `proxy_jump_id` là ref tới một cấu hình khác, **đúng một cấp**: không trỏ tới chính nó, không trỏ tới cấu hình đã có jump riêng |
 | SSH-07 | **Không bao giờ xin agent forwarding và không bao giờ xin pty** |
-| SSH-08 | Tunnel chỉ **bind `127.0.0.1:0`** (cổng ngẫu nhiên), không bao giờ `0.0.0.0` hay `::`. Cổng này truy cập được từ mọi process local của user, nên database vẫn phải tự xác thực (§12) |
+| SSH-08 | Tunnel chỉ **bind `127.0.0.1:0`** (cổng ngẫu nhiên), không bao giờ `0.0.0.0` hay `::`. Cổng loopback này truy cập được từ **mọi process local** của user, nên database nên bật xác thực riêng (§12) |
 | SSH-09 | Import từ `~/.ssh/config` chỉ đọc `Host`, `HostName`, `Port`, `User`, `IdentityFile`, `ProxyJump` (chỉ chặng đầu). Mọi directive còn lại bị bỏ qua (§6) |
 | SSH-10 | Client SSH đóng sau **10 phút** không có người dùng và **ngay lập tức** khi vault khoá |
 | SSH-11 | Đường dẫn khoá do renderer gửi lên chỉ được host đọc **như một file khoá**: file thường, tối đa 64 KiB, đọc mới ở mỗi lần handshake và zero sau khi parse; lỗi không nêu nội dung hay đường dẫn ngoài tên file |
@@ -47,7 +47,7 @@ Owner là package mới `internal/sshconn` (mô hình, store và tunnel), đư�
 | Trường | Ghi chú |
 | --- | --- |
 | `id` | ULID từ cổng ID được inject |
-| `name` | Tối đa 100 rune, chỉ ký tự in được; duy nhất trong scope |
+| `name` | Tối đa 100 rune, chỉ ký tự in được; duy nhất trong scope (*đề xuất, chờ chủ dự án duyệt*) |
 | `host`, `port`, `user` | `host` là hostname hoặc IP, ví dụ `bastion.example.internal`, không có khoảng trắng, ký tự điều khiển hay `-` đứng đầu; `port` 1 đến 65535, mặc định 22; `user` theo cùng luật ký tự của `host` |
 | `auth` | `KEY_FILE`, `AGENT`, `PASSWORD` |
 | `key_path` | Đường dẫn tuyệt đối hoặc bắt đầu bằng `~/`; lưu đúng như nhập; không bao giờ lưu nội dung file |
@@ -110,11 +110,11 @@ Fingerprint và mọi chuỗi do server gửi chỉ hiện dạng text, đã b�
 
 | RPC | Ghi chú |
 | --- | --- |
-| `List` | Theo scope; vault khoá thì chỉ `id`, `name`, scope |
+| `List` | Theo scope; vault khoá thì chỉ `id`, `name`, scope (*đề xuất, chờ chủ dự án duyệt*) |
 | `Get` | Chi tiết, chỉ có `has_secret`, không secret hay nội dung file khoá |
 | `Save` | Tạo hoặc cập nhật; kèm `redact.Secret` tuỳ chọn |
 | `Delete` | Trả danh sách nơi dùng; xoá được xác nhận bằng cờ |
-| `Duplicate` | Nhân bản cấu hình, không kèm secret |
+| `Duplicate` | Nhân bản cấu hình, không sao chép secret (*đề xuất, chờ chủ dự án duyệt*) |
 | `ImportCandidates` | Đọc `~/.ssh/config` như §6; chỉ đọc, không ghi |
 | `Test` | `Test(configID)` báo tiến trình qua các bước **DNS, TCP, handshake, host key, auth, jump, channel**; kết quả nêu bước thất bại |
 | `TrustHostKey` | `TrustHostKey(configID, fingerprint)` |
@@ -164,7 +164,7 @@ Fingerprint và mọi chuỗi do server gửi chỉ hiện dạng text, đã b�
 
 ## 12. Bảo mật
 
-Baseline của epic: secret chỉ là `redact.Secret` và được zero; không password, passphrase, host name, nội dung đường dẫn khoá hay banner trong log, lỗi, proto response hay crash report; mọi thứ máy chủ SSH gửi là **không tin cậy**; phụ thuộc được ghim và chạy `govulncheck` cho module thay đổi; mỗi mối đe doạ dưới đây có test.
+Baseline của epic: secret chỉ là `redact.Secret` và được zero; không password, passphrase, host name, nội dung đường dẫn khoá hay banner trong log, lỗi hay crash report; proto response không bao giờ có secret hay nội dung khoá (các RPC có mục đích trả dữ liệu như `Get` vẫn trả trường cấu hình, trừ secret); mọi thứ máy chủ SSH gửi là **không tin cậy**; phụ thuộc được ghim và chạy `govulncheck` cho module thay đổi; mỗi mối đe doạ dưới đây có test.
 
 | Mối đe doạ | Giảm thiểu |
 | --- | --- |
@@ -174,7 +174,7 @@ Baseline của epic: secret chỉ là `redact.Secret` và được zero; không 
 | Đường dẫn khoá do renderer bị xâm nhập chọn | Host chỉ đọc như file khoá: file thường tối đa 64 KiB, không lặp lại trong lỗi; quyền rộng hơn `0600` thì cảnh báo (SSH-11) |
 | Parse config chạy lệnh | Directive chạy lệnh không bao giờ được thi hành (SSH-09, §6); `Include` ngoài `~/.ssh` bị bỏ |
 | Giá trị host độc (option injection) | Kiểm tra khi lưu (SSH-16) |
-| Cổng forward bị process local truy cập | Chỉ bind loopback (SSH-08); database vẫn đòi xác thực riêng, ghi rõ cho user |
+| Cổng forward bị process local truy cập | Chỉ bind loopback (SSH-08); cổng này truy cập được từ mọi process local, nên database nên bật xác thực riêng |
 | Secret trong log | `redact.Secret` và `fuguevet secretlog` (SSH-12) |
 
 ## 13. Giới hạn mặc định
