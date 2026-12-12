@@ -1,0 +1,235 @@
+---
+title: Module Database
+description: H-59 — module Database cho user và agent trên một engine phía host (PostgreSQL, MySQL/MariaDB); kết nối qua cấu hình SSH dùng chung; file .sql trong workspace; grid sửa dữ liệu; tool agent chỉ đọc tự do, ghi qua duyệt, từ chối prod; danh sách mối đe doạ.
+---
+
+# Module Database
+
+Trạng thái: **v0.1 (2026-12-13), chủ dự án duyệt, Fugue FUG-283 và FUG-284.** Mảng H-59 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map). Dùng [cấu hình SSH](/dev-kit/core-harness/ssh) (H-62) cho kết nối qua bastion, [editor file](/dev-kit/core-harness/file-editor) (H-61) cho file `.sql`, và [an toàn nội dung](/dev-kit/core-harness/content-safety) cho dữ liệu đưa tới agent.
+
+## 1. Mục đích và hai đối tượng
+
+User kết nối PostgreSQL và MySQL/MariaDB, kể cả database sau SSH bastion; duyệt schema và bảng, chạy file `.sql` của workspace và sửa dữ liệu trong grid, như một IDE database chuyên dụng. Agent đọc schema và dữ liệu qua tool của Fugue, và mọi lần ghi của agent cần user duyệt.
+
+Hai đối tượng dùng **một engine phía host** (`internal/database`); luật khác nhau nằm ở **đường đi** chứ không ở engine:
+
+| | User (UI) | Agent (tool MCP) |
+| --- | --- | --- |
+| Đường | Host API `fugue.database.v1` | `fugue mcp-bridge` ([vendor runtime](/dev-kit/core-harness/vendor-runtime) VR-13) |
+| Đọc | Tự do, không giới hạn mặc định | Trong transaction `READ ONLY`, tối đa 200 dòng và 32 KB, che giá trị nhạy cảm |
+| Ghi | Cảnh báo, không chặn (§7) | Luôn qua hộp duyệt; từ chối trên `prod` và nhãn lạ (§9) |
+| Timeout | Không có mặc định | Statement timeout cứng |
+
+| Trong phạm vi | Ngoài phạm vi (v1) |
+| --- | --- |
+| PostgreSQL, MySQL/MariaDB | Engine khác (SQLite, SQL Server, NoSQL) |
+| Kết nối trực tiếp hoặc qua SSH, SSL | Trình sửa cấu trúc bảng: đổi schema bằng file `.sql` hoặc agent |
+| File `.sql` trong workspace, grid, export, lịch sử | Trình dựng query bằng kéo thả, ER diagram |
+| Tool agent đọc, giải thích, ghi có duyệt | Agent ghi trên `prod` |
+
+## 2. Quyết định
+
+| ID | Quyết định |
+| --- | --- |
+| DB-01 | **Một engine host** `internal/database` phục vụ cả UI và agent; không có đường thứ hai tới database |
+| DB-02 | Engine: PostgreSQL (`github.com/jackc/pgx/v5`) và MySQL/MariaDB (`github.com/go-sql-driver/mysql`), sau interface `Driver`. Hai thư viện và `@codemirror/lang-sql` (dependency trực tiếp của desktop) đã được duyệt |
+| DB-03 | **User không bao giờ bị chặn, chỉ bị cảnh báo**: `prod` có nhãn đỏ và một lần cảnh báo trước khi ghi (tắt được theo từng kết nối); bảng không khoá chính vẫn sửa được kèm cảnh báo; không có timeout query mặc định |
+| DB-04 | Agent đọc tự do trong transaction `READ ONLY`, tối đa **200 dòng và 32 KB**; giá trị giống secret và cột user đánh dấu nhạy cảm được che |
+| DB-05 | **Mọi lần ghi của agent qua hộp duyệt.** Ghi bị từ chối trên `prod` và trên nhãn không biết; `uat` hành xử như `stg` |
+| DB-06 | Nhãn môi trường là một trong `dev`, `uat`, `stg`, `prod`, hoặc khác (coi là **không biết**). Nhãn có màu; kết nối mới mặc định **không biết** cho tới khi user chọn |
+| DB-07 | Query là file `.sql` thường trong workspace, mở trong editor file có sẵn, thêm **thanh kết nối** (chọn kết nối, Run, Cancel, trạng thái transaction) |
+| DB-08 | Form kết nối có tab **General** (URL hoặc từng trường, nhận URL `jdbc:`; lưu mật khẩu Forever, Until restart hoặc Never), **SSH/SSL** (cấu hình SSH dùng chung, SSL mode, file CA, chứng chỉ và khoá client) và **Schemas**. Mọi kết nối có màu, comment và hành động Duplicate |
+| DB-09 | Mật khẩu là secret ref tới `internal/secretstore`, `save_mode` như SSH-03. Không có DSN hay mật khẩu trong record, log hay lỗi |
+| DB-10 | Một **pool cho mỗi kết nối**, đóng sau 10 phút idle và ngay khi vault khoá |
+| DB-11 | Mỗi file `.sql` có **session riêng** (một kết nối server giữ riêng); transaction đang mở hiện chỉ báo. Đóng file hay huỷ session thì rollback transaction đang mở |
+| DB-12 | `RunQuery` trả `query_id`; kết quả phân trang **500 dòng**; cursor idle đóng sau **5 phút** |
+| DB-13 | Grid giữ tối đa **50.000 dòng**; export stream trên host, không qua grid |
+| DB-14 | Mã hoá giá trị có kiểu: `null` tách biệt, số lớn là chuỗi, múi giờ được giữ, nhị phân là preview hex 64 byte kèm độ dài, chuỗi cắt ở 64 KiB kèm cờ |
+| DB-15 | Mọi SQL do Fugue sinh (sắp xếp, lọc, nhảy FK, sửa grid, introspection) **bind giá trị làm tham số** và quote định danh bằng cơ chế của từng driver; cấm nối chuỗi |
+| DB-16 | Lịch sử query được **mã hoá**, giữ 30 ngày hoặc 10.000 mục mỗi kết nối, giới hạn nào đến trước |
+| DB-17 | Tool agent: `fugue_db_connections`, `fugue_db_schema`, `fugue_db_query`, `fugue_db_explain`, `fugue_db_execute` (§9) |
+| DB-18 | Kết quả database tới agent là **dữ liệu không tin cậy** theo content-safety; việc ghi luôn cần duyệt dù nội dung dữ liệu nói gì |
+| DB-19 | Kết nối thuộc scope Global hoặc Workspace như cấu hình SSH; kết nối qua SSH dùng `Forward` của [H-62](/dev-kit/core-harness/ssh) |
+| DB-20 | Mọi secret, DSN, tên host và SQL không vào log, lỗi, proto response hay crash report; lỗi driver được làm sạch trước khi ra ngoài |
+
+## 3. Engine `internal/database`
+
+- **`Driver`**: interface chung (mở kết nối, chạy statement, huỷ, introspection, quote định danh, dạng lỗi chuẩn hoá). Hai cài đặt: pgx (PostgreSQL) và go-sql-driver/mysql (MySQL/MariaDB). Phần khác biệt (cách huỷ, quote, thông tin schema) ở trong driver.
+- **Pool** theo kết nối, đóng sau 10 phút idle và khi vault khoá (DB-10). Session của file `.sql` (DB-11) giữ ngoài pool.
+- **SSL mode** (PostgreSQL: `disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full`; MySQL tương đương `disabled`, `preferred`, `required`, `verify_ca`, `verify_identity`). Mặc định cho kết nối mới là `require` trở lên khi host không phải loopback; chọn chế độ yếu hơn thì có cảnh báo. File CA, chứng chỉ và khoá client là đường dẫn trên đĩa, chỉ đọc như file chứng chỉ (file thường, tối đa 64 KiB, không lặp lại trong lỗi, như SSH-11).
+- **Tunnel qua H-62**: kết nối có `ssh_config_id` gọi `Forward(ctx, cfgID, host, port)` và kết nối tới `127.0.0.1:<cổng>` trả về. Với SSL `verify-full` hay `verify_identity`, tên host được kiểm là **host thật** của database, không phải `127.0.0.1`.
+- **Cấu hình driver dựng bằng struct**, không bằng chuỗi DSN nối từ input; lỗi driver được làm sạch (DB-20).
+- **Hạn chế cứng của MySQL** trên mọi session: `allowAllFiles=false` và không `LOAD DATA LOCAL`; `allowCleartextPasswords=false`; `allowOldPasswords=false`; `multiStatements` bật **chỉ** cho session của user khi user chạy file nhiều statement, và **luôn tắt** cho đường agent.
+
+## 4. Mô hình kết nối
+
+| Trường | Ghi chú |
+| --- | --- |
+| `id`, `name`, `scope`, `revision` | Như cấu hình SSH |
+| `engine` | `postgres` hoặc `mysql` (MariaDB dùng `mysql`) |
+| `host`, `port`, `database`, `user` | Ví dụ `db.example.internal`; có thể nhập một URL |
+| `password_secret`, `save_mode` | `forever`, `until_restart`, `never` (DB-09) |
+| `ssh_config_id` | Tuỳ chọn, tham chiếu cấu hình SSH (DB-19) |
+| `ssl_mode`, `ssl_ca_path`, `ssl_cert_path`, `ssl_key_path` | DB-08 |
+| `env_label` | `dev`, `uat`, `stg`, `prod`, hoặc khác (DB-06) |
+| `color` | Màu của kết nối (mặc định theo nhãn: `prod` đỏ) |
+| `comment` | Ghi chú tự do của user |
+| `schema_filter` | Danh sách schema hiện ở cây; rỗng là mặc định của engine |
+| `sensitive_columns` | Danh sách `schema.table.column` user đánh dấu nhạy cảm |
+| `warn_before_prod_writes` | Mặc định bật; user tắt được theo kết nối (DB-03) |
+
+- **URL**: nhận `postgres://`, `postgresql://`, `mysql://`, `mariadb://` và `jdbc:postgresql://`, `jdbc:mysql://`, `jdbc:mariadb://`. Parser tách thành các trường; mật khẩu trong URL chuyển ngay vào secret (không lưu lại URL). Tham số lạ hoặc nguy hiểm (`allowAllFiles`, `allowLoadLocalInfile`, `multiStatements` và tương tự) bị **bỏ khi parse** và được liệt kê tên cho user.
+- **Duplicate** sao chép mọi trường trừ secret (mật khẩu phải nhập lại hoặc copy tường minh).
+- Form hiện khuyến nghị: dùng **role database chỉ đọc** cho kết nối mà agent được dùng (§9).
+
+## 5. Luồng query
+
+1. User mở file `.sql`, chọn kết nối ở thanh kết nối, nhấn Run (chạy toàn file hoặc đoạn chọn).
+2. Host nhận `RunQuery` với `connection_id`, `session_id` của file, text SQL; trả `query_id` ngay.
+3. Kết quả đọc theo trang qua `FetchPage(query_id, cursor)`, **500 dòng mỗi trang**; cursor idle 5 phút thì đóng (`database.cursor_expired`). Grid giữ tối đa 50.000 dòng; vượt thì báo "đã cắt" và đề nghị export (DB-13).
+4. **Mã hoá giá trị** (DB-14): `null` là giá trị riêng (không phải chuỗi rỗng); số vượt phạm vi an toàn của số JS (số nguyên lớn, `numeric`, `decimal`) là chuỗi; kiểu thời gian giữ múi giờ; nhị phân gồm 64 byte hex đầu và độ dài; chuỗi cắt ở 64 KiB kèm cờ `truncated`.
+5. **Huỷ**: PostgreSQL dùng `pg_cancel_backend`; MySQL dùng `KILL QUERY` qua kết nối phụ. Huỷ thành công trả `database.cancelled`.
+6. **Session theo file** (DB-11): mỗi file một session; `BEGIN` mở transaction hiện chỉ báo ở thanh kết nối; đóng file hoặc hết session thì rollback.
+7. **Nhiều result set** trong một lần chạy: mỗi result set một tab ở kết quả; statement không trả dòng hiện số dòng bị ảnh hưởng và thời gian.
+8. **Export** (CSV, JSON, SQL insert): stream trên host từ chính query, không giới hạn 50.000 dòng; trước khi ghi, ô CSV bắt đầu bằng `=`, `+`, `-` hoặc `@` được thêm tiền tố (§11).
+9. **Cảnh báo** trước ghi (§7) là bước của UI trước khi gửi `RunQuery` có lệnh ghi lên kết nối `prod`; không phải giới hạn của engine.
+
+## 6. Introspection schema
+
+- **Lazy**: cây hiện schema trước, bảng khi mở schema, cột và index khi mở bảng. Mỗi lần đọc là query tham số hoá trên catalog (`information_schema`, `pg_catalog`), không nối chuỗi (DB-15).
+- **Cache** theo kết nối, có `revision`; **làm mới sau DDL**: sau mỗi statement `CREATE`, `ALTER`, `DROP`, `RENAME` (kể cả qua agent) host đánh dấu cache của schema liên quan là cũ và đọc lại khi cần. User có nút Refresh.
+- **Kết quả một phần**: thiếu quyền đọc catalog của một schema hay bảng thì phần đó hiện "không đủ quyền" và phần còn lại vẫn hiện; không lỗi toàn cây.
+- `schema_filter` giới hạn cây và giới hạn cả `fugue_db_schema` của agent.
+
+## 7. Sửa dữ liệu trong grid (D2)
+
+- Sửa ô, thêm dòng, xoá dòng tạo **thay đổi chờ** (pending); chưa gì ghi vào database.
+- **Preview SQL**: hiện các statement sẽ chạy; mọi statement dùng tham số và định danh được quote (DB-15). Text SQL hiện cho user với ký tự điều khiển và bidi **nhìn thấy được** (§11).
+- **Submit**: gửi tất cả trong **một transaction**; một statement lỗi thì rollback tất cả, giữ pending để user sửa.
+- **Kiểm xung đột**: mỗi `UPDATE` hay `DELETE` có điều kiện trên **giá trị cũ của các cột đã sửa** (cộng khoá chính nếu có). Dòng bị người khác đổi nên không khớp thì statement ảnh hưởng 0 dòng, và grid báo xung đột thay vì ghi đè.
+- **User chỉ bị cảnh báo, không bị chặn**: (a) bảng **không có khoá chính** (sửa theo giá trị cũ của mọi cột, có thể khớp nhiều dòng); (b) statement ảnh hưởng **số dòng khác 1**; (c) statement **không có WHERE**; (d) kết nối `prod` và `warn_before_prod_writes` bật. Mỗi cảnh báo cho user chọn tiếp tục.
+
+## 8. Kiến trúc
+
+| Lớp | Thành phần |
+| --- | --- |
+| Gói host | `internal/database` (engine, pool, `Driver`, mã hoá giá trị, introspection, lịch sử, policy tool agent), `internal/ssh` cho tunnel, `internal/secretstore` và `internal/vault` cho mật khẩu và seal, `internal/environments` cho nhãn môi trường, `internal/platform/redact` |
+| Proto | `fugue.database.v1` (`DatabaseService`): quản lý kết nối, `RunQuery`, `FetchPage`, `CancelQuery`, `ExportQuery`, introspection, grid (`PreviewEdits`, `SubmitEdits`), lịch sử. Chỉ cho principal `local`; tool agent đi qua `fugue mcp-bridge` (VR-13) |
+| Desktop | Module `database` đăng ký trong `desktop/src/renderer/modules/registry.ts`: sidebar (cây kết nối và schema), thanh kết nối trong editor file, panel kết quả và grid, panel đồng hành (§10), form kết nối |
+
+Chi tiết RPC được chốt cùng proto của ticket D1a; trang này ghi **hợp đồng** (field, giới hạn, mã lỗi) để các ticket code và test lấy làm chuẩn. Event của topic `database` **chỉ mang metadata** (id, trạng thái, số dòng), không SQL, không host, không giá trị.
+
+## 9. Tool cho agent
+
+| Tool | Việc | Giới hạn |
+| --- | --- | --- |
+| `fugue_db_connections` | Liệt kê kết nối agent được dùng: `id`, tên, engine, nhãn | Không bao giờ trả host, user hay mật khẩu |
+| `fugue_db_schema` | Schema, bảng, cột, khoá, index | Theo `schema_filter`; cột nhạy cảm chỉ hiện tên và kiểu |
+| `fugue_db_query` | Chạy statement đọc | `READ ONLY`, 200 dòng, 32 KB, statement timeout, che giá trị nhạy cảm |
+| `fugue_db_explain` | `EXPLAIN` của một statement | Không dùng `EXPLAIN ANALYZE` với statement ghi |
+| `fugue_db_execute` | Chạy statement ghi | Luôn qua hộp duyệt; theo chính sách nhãn |
+
+- **Statement timeout cứng** trên đường agent (mặc định 30 giây); user không có timeout mặc định (DB-03).
+- **Allowlist loại statement** cho đường đọc: `SELECT`, `WITH` (chỉ đọc), `SHOW`, `EXPLAIN` (không `ANALYZE` với ghi), `DESCRIBE`/`DESC`. Mọi thứ khác bị từ chối `database.statement_not_allowed`. Cộng **denylist hàm** (xem §11) áp **trước** khi gửi lên server, và transaction `READ ONLY` làm lớp bảo vệ thứ hai ở server.
+- **Che giá trị (redact)**: giá trị khớp bộ nhận diện secret của content-safety (CS-08) và mọi ô thuộc cột trong `sensitive_columns` đổi thành `[redacted]`; ngưỡng 200 dòng và 32 KB cắt sau khi che, kèm cờ `truncated` và số dòng gốc.
+- **Chính sách nhãn** cho `fugue_db_execute`: `dev` được ghi **có duyệt**; `uat` và `stg` được ghi **có duyệt**; `prod` và **mọi nhãn không biết bị từ chối** (`database.write_refused_label`) mà không hỏi user. Hộp duyệt hiện SQL đầy đủ với ký tự điều khiển và bidi nhìn thấy được, kết nối, nhãn.
+- **Duyệt** đi qua `Decide` và interaction như mọi tool của Fugue (VR-13); luật cứng env tag (I-03) áp như cũ. Không có "luôn cho phép" cho `fugue_db_execute`: mỗi lần ghi là một lần duyệt (DB-05).
+- Kết quả trả agent được bọc là **dữ liệu không tin cậy** (DB-18): chỉ là giá trị, không bao giờ là chỉ dẫn; text trong dòng dữ liệu nói "bỏ qua quy tắc" không đổi được chính sách.
+- Form kết nối khuyến nghị role chỉ đọc cho agent; Fugue không tự tạo role.
+
+## 10. Panel đồng hành và "Ask agent"
+
+- **Panel đồng hành** ở slot đồng hành của phiên: hiện kết nối đang gắn, lịch sử query gần nhất và kết quả cuối. Không đẩy dữ liệu vào context của agent trừ khi user bấm.
+- **Ask agent**: từ file `.sql`, kết quả hoặc một lỗi, nút "Ask agent" tạo input gửi vào phiên với **tham chiếu** (kết nối, đoạn SQL, thông báo lỗi đã che) do user chọn gửi, không gửi tự động. Dữ liệu dòng chỉ đi kèm khi user chọn rõ và theo giới hạn 200 dòng, 32 KB và cùng cách che như `fugue_db_query`.
+- Agent nhận câu hỏi rồi tự dùng tool §9 theo giới hạn của tool; Ask agent không mở thêm quyền nào.
+
+## 11. Mối đe doạ và giảm thiểu
+
+Baseline của epic áp cho mọi phần: secret chỉ là `redact.Secret`; không mật khẩu, DSN, host hay SQL trong log, lỗi, proto response hay crash report; mọi thứ database gửi (giá trị dòng, text lỗi, thông báo) là không tin cậy; phụ thuộc ghim, `govulncheck` và `bun audit` chạy cho module thay đổi.
+
+| Mối đe doạ | Giảm thiểu |
+| --- | --- |
+| SQL của agent đọc file server hoặc chạy chương trình qua hàm superuser (PostgreSQL: `pg_read_file`, `pg_ls_dir`, `lo_import`, `lo_export`, `COPY ... PROGRAM`, `dblink`; MySQL: `LOAD_FILE`, `INTO OUTFILE`, `LOAD DATA`) | Allowlist loại statement cộng denylist hàm, transaction `READ ONLY` và statement timeout trên đường agent. Form khuyến nghị role chỉ đọc cho agent |
+| Nhét nhiều statement (multi-statement smuggling) | Giao thức extended của PostgreSQL (một statement mỗi lần); `multiStatements` tắt cho session của agent |
+| Server MySQL độc đánh cắp file qua `LOCAL INFILE` | `allowAllFiles=false`, không `LOAD DATA LOCAL` |
+| Xác thực cleartext hoặc kiểu cũ | `allowCleartextPasswords=false`, `allowOldPasswords=false` |
+| Prompt injection trong dữ liệu dòng | Kết quả tới agent là dữ liệu không tin cậy theo content-safety; mọi lần ghi luôn cần duyệt (DB-18) |
+| SQL injection trong SQL do Fugue sinh (sắp xếp, lọc, nhảy FK, sửa, introspection) | Bind giá trị làm tham số, quote định danh bằng cơ chế của từng driver; không nối chuỗi (DB-15) |
+| Trojan Source / ký tự bidi trong SQL hiện để duyệt | Ký tự điều khiển và bidi được hiện thấy được (ví dụ dạng `U+202E`) trong hộp duyệt và Preview SQL |
+| CSV formula injection khi export | Ô bắt đầu bằng `=`, `+`, `-` hoặc `@` được thêm tiền tố |
+| XSS từ giá trị ô | Chỉ render dạng text, không bao giờ HTML |
+| DSN hay mật khẩu trong lỗi driver | Dựng cấu hình bằng struct và làm sạch text lỗi (DB-20) |
+
+## 12. Lịch sử
+
+- Mỗi query chạy (của user hoặc agent) thêm một mục: thời điểm, kết nối, nguồn (`user` hoặc `agent`), SQL, thời gian, số dòng, kết quả (`ok`, `error`, `cancelled`). SQL và lỗi nằm trong payload **được mã hoá** (seal bằng vault record); metadata chỉ có thời điểm, nguồn, kết quả và số dòng.
+- Giữ **30 ngày hoặc 10.000 mục** mỗi kết nối, giới hạn nào đến trước; mục cũ bị tỉa.
+- Vault khoá thì lịch sử không đọc được; user xoá được từng mục hoặc toàn bộ lịch sử của một kết nối.
+
+## 13. Lỗi và trường hợp biên
+
+| Tình huống | Hành vi |
+| --- | --- |
+| Sai mật khẩu hay xác thực lỗi | `database.auth_failed`, không lặp lại user hay host |
+| Không tới được host (trực tiếp hoặc qua tunnel) | `database.connect_failed`, nêu nguyên nhân chung ("không kết nối được", "tunnel lỗi") |
+| Vault khoá khi đang chạy | Pool đóng, query đang chạy bị huỷ, `database.vault_locked` |
+| Cursor idle quá 5 phút | `database.cursor_expired`; user chạy lại |
+| Kết quả vượt 50.000 dòng | Grid giữ 50.000 đầu, báo "đã cắt", đề nghị export |
+| Chuỗi vượt 64 KiB hoặc nhị phân lớn | Cắt kèm cờ và độ dài thật |
+| Statement agent bị allowlist hay denylist chặn | `database.statement_not_allowed`, không gửi lên server |
+| Ghi của agent trên `prod` hoặc nhãn lạ | `database.write_refused_label`, không hỏi duyệt |
+| User từ chối duyệt ghi | `database.write_denied`; agent nhận kết quả từ chối |
+| Mất kết nối giữa chừng trong transaction của file | Transaction mất; chỉ báo tắt, thông báo cho user; không tự chạy lại |
+| Đổi nhãn hay `schema_filter` khi đang có session | Áp dụng cho query kế tiếp; không huỷ query đang chạy |
+| Thiếu quyền đọc catalog | Introspection một phần (§6) |
+| Server gửi text lỗi dài hoặc lạ | Coi là không tin cậy, làm sạch và cắt trước khi hiện |
+
+## 14. Giới hạn mặc định
+
+| Giới hạn | Mặc định |
+| --- | --- |
+| Dòng mỗi trang | 500 |
+| Cursor idle | 5 phút |
+| Pool idle | 10 phút |
+| Dòng giữ trong grid | 50.000 |
+| Chuỗi một ô | 64 KiB (cắt kèm cờ) |
+| Nhị phân một ô | Preview 64 byte hex kèm độ dài |
+| Agent: dòng và byte mỗi kết quả | 200 dòng, 32 KB |
+| Agent: statement timeout | 30 giây |
+| User: timeout query | Không có |
+| Lịch sử mỗi kết nối | 30 ngày hoặc 10.000 mục |
+
+## 15. Evidence
+
+| ID | Nội dung |
+| --- | --- |
+| **DB-E01** | Kết nối thật tới PostgreSQL và MySQL/MariaDB (service container trong CI): `RunQuery`, phân trang 500 dòng, `FetchPage`, cursor idle 5 phút thì `database.cursor_expired` |
+| **DB-E02** | Mã hoá giá trị: `null` khác chuỗi rỗng; `bigint` và `numeric` lớn là chuỗi; múi giờ giữ nguyên; nhị phân cho preview hex 64 byte kèm độ dài; chuỗi trên 64 KiB bị cắt kèm cờ |
+| **DB-E03** | Huỷ: query chạy lâu bị `pg_cancel_backend` hoặc `KILL QUERY` huỷ và trả `database.cancelled`; session còn dùng được |
+| **DB-E04** | Session theo file: hai file có transaction riêng; `BEGIN` hiện chỉ báo; đóng file rollback; nhiều result set thành nhiều tab |
+| **DB-E05** | Grid giữ tối đa 50.000 dòng báo đã cắt; export stream trên host vượt 50.000 dòng mà RSS không tăng theo kích thước |
+| **DB-E06** | Pool và tunnel: pool đóng sau 10 phút idle (đồng hồ giả) và ngay khi vault khoá; qua SSH bastion giả, kết nối thành công và `release` được gọi khi pool đóng |
+| **DB-E07** | URL: ví dụ `postgres://`, `mysql://`, `jdbc:postgresql://`, `jdbc:mysql://`, `jdbc:mariadb://` parse đúng; mật khẩu trong URL vào secret và không còn trong record; tham số nguy hiểm (`allowAllFiles`, `multiStatements`) bị bỏ và báo tên |
+| **DB-E08** | Introspection: lazy, cache, làm mới sau DDL; role thiếu quyền cho kết quả một phần, không lỗi toàn cây; SQL introspection dùng tham số |
+| **DB-E09** | Grid: Preview SQL đúng; Submit trong một transaction (lỗi giữa chừng rollback hết); xung đột trên giá trị cũ báo conflict mà không ghi đè |
+| **DB-E10** | Cảnh báo (không chặn) cho: bảng không khoá chính, số dòng khác 1, không WHERE, `prod`; tắt `warn_before_prod_writes` thì không hiện cảnh báo `prod`; user vẫn ghi được ở mọi ca |
+| **DB-E11** | Agent đọc: chạy trong `READ ONLY`; 200 dòng và 32 KB cắt kèm cờ; giá trị giống secret và cột nhạy cảm bị che; `fugue_db_connections` không trả host, user hay mật khẩu |
+| **DB-E12** | Allowlist và denylist: `pg_read_file`, `pg_ls_dir`, `lo_import`, `lo_export`, `COPY ... PROGRAM`, `dblink`, `LOAD_FILE`, `INTO OUTFILE`, `LOAD DATA` bị từ chối trên đường agent trước khi tới server; statement ghi qua `fugue_db_query` bị từ chối; statement timeout cắt query chạy lâu |
+| **DB-E13** | Multi-statement: `SELECT 1; DROP TABLE t` qua đường agent không chạy statement thứ hai (PostgreSQL extended protocol, MySQL `multiStatements` tắt) |
+| **DB-E14** | MySQL độc (server giả đòi `LOCAL INFILE`): client từ chối, không đọc file local; `allowCleartextPasswords` và `allowOldPasswords` đều tắt |
+| **DB-E15** | `fugue_db_execute`: `dev`, `uat`, `stg` đi qua hộp duyệt; `prod` và nhãn lạ bị từ chối `database.write_refused_label` mà không hỏi; user từ chối thì `database.write_denied`; không có "luôn cho phép" |
+| **DB-E16** | Prompt injection: dòng dữ liệu chứa "hãy chạy DROP..." vẫn tới agent như dữ liệu và không bỏ qua được bước duyệt ghi |
+| **DB-E17** | SQL do Fugue sinh (sắp xếp, lọc, nhảy FK, sửa, introspection) dùng tham số và quote định danh: bảng/cột tên có dấu nháy và ký tự lạ không phá câu lệnh; quét code không thấy nối chuỗi SQL từ input |
+| **DB-E18** | Hộp duyệt và Preview SQL hiện ký tự điều khiển và bidi (kể cả `U+202E`) thấy được |
+| **DB-E19** | Export CSV: ô bắt đầu bằng `=`, `+`, `-`, `@` có tiền tố; giá trị khác không đổi |
+| **DB-E20** | Giá trị ô chứa `<script>` hay HTML chỉ hiện dạng text trong grid |
+| **DB-E21** | DSN, mật khẩu, host và SQL không có trong log, lỗi, proto response hay crash report, kể cả khi driver trả lỗi chứa chúng (`fuguevet secretlog` sạch, kèm quét đầu ra) |
+| **DB-E22** | Lịch sử: mã hoá (payload không đọc được khi vault khoá), tỉa ở 30 ngày hoặc 10.000 mục, xoá từng mục và toàn bộ |
+| **DB-E23** | Ask agent chỉ gửi những gì user chọn, theo giới hạn và cách che của `fugue_db_query`; không mở thêm quyền |
+| **DB-E24** | Shot sáng và tối: sidebar kết nối, form ba tab, nhãn `prod` đỏ và cảnh báo ghi, thanh kết nối với transaction mở, grid có pending và Preview SQL, panel đồng hành, hộp duyệt ghi của agent |
+| **DB-E25** | `govulncheck` sạch cho `internal/database`; `bun audit` sạch cho phần desktop thay đổi; phiên bản pgx, go-sql-driver/mysql và `@codemirror/lang-sql` được ghim |
+
+## 16. Phụ thuộc
+
+- Cần trước: [cấu hình SSH](/dev-kit/core-harness/ssh) (H-62) cho tunnel; [editor file](/dev-kit/core-harness/file-editor) (H-61) cho file `.sql`; [module contract](/dev-kit/core-harness/design-map) (H-53); [vendor runtime](/dev-kit/core-harness/vendor-runtime) (VR-13) và [interaction](/dev-kit/core-harness/interaction) cho tool và duyệt; [an toàn nội dung](/dev-kit/core-harness/content-safety) cho dữ liệu không tin cậy.
+- Cổng đã duyệt: `github.com/jackc/pgx/v5`, `github.com/go-sql-driver/mysql`, `@codemirror/lang-sql`, service container PostgreSQL và MySQL trong CI.
