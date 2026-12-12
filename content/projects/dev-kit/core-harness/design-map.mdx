@@ -137,7 +137,7 @@ Một mảng chỉ được đánh dấu **Đã chốt** khi trang của nó tr�
 | H-57 | **Tìm trong source cho user**: mở nhanh file và tìm toàn văn trong workspace (khác H-19, là tool đọc code của agent) | Chưa | — | B | H-53, H-34 |
 | H-58 | **Module API client** dùng env từ secret store | Chưa | — | B (sau H-54 đến H-57) | H-53 |
 | H-59 | **Module Database**: engine `internal/database` cho user và agent (PostgreSQL, MySQL/MariaDB), kết nối qua cấu hình SSH dùng chung, file `.sql` trong workspace, grid sửa dữ liệu, tool agent (đọc tự do, ghi qua duyệt, từ chối prod), lịch sử mã hoá, danh sách mối đe doạ | Đã chốt (v0.1) | [Database](/dev-kit/core-harness/database) | B (sau H-54 đến H-57) | H-53, H-62 |
-| H-62 | **Cấu hình SSH**: danh sách cấu hình dùng chung (Database, sau này Terminal và API client), tunnel một client mỗi cấu hình, kiểm host key với `known_hosts`, import `~/.ssh/config` chỉ đọc sáu directive, Host API `fugue.ssh.v1`, danh sách mối đe doạ | Đã chốt (v0.1) | [Cấu hình SSH](/dev-kit/core-harness/ssh) | B (trước H-59) | H-60, H-51 |
+| H-62 | **Cấu hình SSH**: danh sách cấu hình dùng chung (Database, sau này Terminal và API client), tunnel một client mỗi cấu hình, kiểm host key với `known_hosts`, import `~/.ssh/config` chỉ đọc sáu directive, Host API `SshConfigService`, danh sách mối đe doạ | Đã chốt (v0.1) | [Cấu hình SSH](/dev-kit/core-harness/ssh) | B (trước H-59) | H-60, H-51 |
 
 ## H. Vòng đời, chất lượng, vận hành
 

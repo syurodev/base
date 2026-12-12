@@ -1,6 +1,6 @@
 ---
 title: Cấu hình SSH
-description: H-62 — danh sách cấu hình SSH dùng chung (Database, sau này Terminal và API client); bộ quản lý tunnel một client cho mỗi cấu hình; kiểm tra host key với known_hosts; import từ ~/.ssh/config chỉ đọc sáu directive; Host API fugue.ssh.v1; danh sách mối đe doạ.
+description: H-62 — danh sách cấu hình SSH dùng chung (Database, sau này Terminal và API client); bộ quản lý tunnel một client cho mỗi cấu hình; kiểm tra host key với known_hosts; import từ ~/.ssh/config chỉ đọc sáu directive; Host API SshConfigService; danh sách mối đe doạ.
 ---
 
 # Cấu hình SSH
@@ -14,153 +14,166 @@ Một danh sách **cấu hình SSH** duy nhất, mỗi cấu hình là một đ�
 | Trong phạm vi | Ngoài phạm vi |
 | --- | --- |
 | Danh sách cấu hình, scope Global hoặc Workspace | Terminal tương tác qua SSH (H-54, dùng lại danh sách này sau) |
-| Tunnel local forward, một client cho mỗi cấu hình, ProxyJump một cấp | Reverse forward, dynamic forward (SOCKS), X11, agent forwarding |
-| Kiểm tra host key, trust lần đầu, cảnh báo đổi key | Ghi vào `known_hosts` của user |
+| Tunnel local forward, một client cho mỗi cấu hình, ProxyJump một cấp | Reverse forward, dynamic forward (SOCKS), X11, agent forwarding, pty |
+| Kiểm tra host key, Trust lần đầu, cảnh báo đỏ khi đổi key | Ghi vào `known_hosts` của user |
 | Import chỉ đọc từ `~/.ssh/config` | Chạy `ProxyCommand` hoặc bất kỳ lệnh nào trong config |
-| Màn quản lý và picker dùng chung, Host API `fugue.ssh.v1` | Tạo hay quản lý khoá (sinh khoá, đổi passphrase) |
+| Màn quản lý riêng và picker dùng chung `SshConfigPicker`, Host API `SshConfigService` | Tạo hay quản lý khoá (sinh khoá, đổi passphrase) |
 
 ## 2. Quyết định
 
 | ID | Quyết định |
 | --- | --- |
 | SSH-01 | Cấu hình SSH là **đối tượng riêng**, nhiều kết nối dùng chung, mỗi cấu hình có **một tunnel** (một SSH client) |
-| SSH-02 | Ba kiểu xác thực: `key_file` (chọn file khoá trên đĩa, Fugue chỉ lưu **đường dẫn**), `agent` (ssh-agent của user qua `SSH_AUTH_SOCK`), `password` |
-| SSH-03 | Passphrase và mật khẩu là **secret ref** tới `internal/secretstore`, không phải chuỗi trong record. `save_mode` quyết định nơi giữ: `forever` (secret store, bền), `until_restart` (chỉ trong RAM của host), `never` (hỏi mỗi lần mở tunnel) |
-| SSH-04 | Host key được kiểm **chặt** theo `known_hosts` của user (chỉ đọc) và `trusted_host_keys` của cấu hình (fingerprint SHA256). Host lạ hỏi **Trust** một lần; key đổi hiện cảnh báo đỏ **không thể tắt** |
-| SSH-05 | Fugue **không bao giờ ghi** `known_hosts` hay `~/.ssh/config` của user |
-| SSH-06 | `proxy_jump` là ref tới một cấu hình khác, **một cấp**. Chuỗi nhiều cấp, vòng lặp hoặc ref tới chính nó bị từ chối lúc lưu |
-| SSH-07 | **Không bao giờ xin agent forwarding**, kể cả khi `~/.ssh/config` có `ForwardAgent` |
-| SSH-08 | Tunnel chỉ **bind vào loopback** (`127.0.0.1`, cổng ngẫu nhiên). Cổng này truy cập được từ mọi process local của user, nên database vẫn phải tự xác thực (ghi rõ ở §12) |
-| SSH-09 | Import từ `~/.ssh/config` chỉ đọc `Host`, `HostName`, `Port`, `User`, `IdentityFile`, `ProxyJump`. Mọi directive chạy lệnh bị bỏ qua (§6) |
-| SSH-10 | Phiên SSH đóng sau **10 phút** không có người dùng và **ngay lập tức** khi vault khoá |
-| SSH-11 | Đường dẫn khoá do renderer gửi lên chỉ được host đọc **như một file khoá**: file thường, tối đa 64 KiB, không bao giờ lặp lại nội dung hay đường dẫn trong lỗi |
-| SSH-12 | Secret chỉ đi qua `redact.Secret`, được zero sau khi dùng; không vào log, lỗi, proto response hay crash report |
-| SSH-13 | Host dùng `golang.org/x/crypto` từ **0.17 trở lên** (strict KEX, sửa Terrapin). Phiên bản được ghim và kiểm bằng test |
-| SSH-14 | Không có `InsecureIgnoreHostKey` ở bất kỳ đâu trong code Fugue; lint (`fuguevet`) bắt lỗi biên dịch của luật này |
+| SSH-02 | Ba kiểu xác thực: `KEY_FILE` (chọn file khoá trên đĩa, Fugue chỉ lưu **đường dẫn**, không bao giờ lưu nội dung file), `AGENT` (ssh-agent qua `SSH_AUTH_SOCK`), `PASSWORD` |
+| SSH-03 | Passphrase hay mật khẩu là **`secret_ref`** tới secret store hiện có, chỉ ghi, **không bao giờ trả về**; response chỉ có cờ `has_secret`. `save_mode` quyết định nơi giữ: `FOREVER` (secret store), `UNTIL_RESTART` (map trong RAM, xoá khi vault khoá và khi thoát), `NEVER` (bỏ ngay, hỏi mỗi lần qua `ProvideSecret`) |
+| SSH-04 | Host key được kiểm **chặt** theo `~/.ssh/known_hosts` của user (chỉ đọc, kể cả host dạng hash) và các fingerprint SHA256 đã Trust trong Fugue. Host lạ hỏi **Trust**; key đổi hiện cảnh báo **đỏ không thể tắt** ("không hỏi lại" không tồn tại), user vẫn có thể Trust key mới có chủ đích |
+| SSH-05 | Fugue **không bao giờ ghi** `known_hosts` hay `~/.ssh/config` của user; `TrustHostKey` chỉ lưu fingerprint vào cấu hình |
+| SSH-06 | `proxy_jump_id` là ref tới một cấu hình khác, **đúng một cấp**: không trỏ tới chính nó, không trỏ tới cấu hình đã có jump riêng |
+| SSH-07 | **Không bao giờ xin agent forwarding và không bao giờ xin pty** |
+| SSH-08 | Tunnel chỉ **bind `127.0.0.1:0`** (cổng ngẫu nhiên), không bao giờ `0.0.0.0` hay `::`. Cổng này truy cập được từ mọi process local của user, nên database vẫn phải tự xác thực (§12) |
+| SSH-09 | Import từ `~/.ssh/config` chỉ đọc `Host`, `HostName`, `Port`, `User`, `IdentityFile`, `ProxyJump` (chỉ chặng đầu). Mọi directive còn lại bị bỏ qua (§6) |
+| SSH-10 | Client SSH đóng sau **10 phút** không có người dùng và **ngay lập tức** khi vault khoá |
+| SSH-11 | Đường dẫn khoá do renderer gửi lên chỉ được host đọc **như một file khoá**: file thường, tối đa 64 KiB, đọc mới ở mỗi lần handshake và zero sau khi parse; lỗi không nêu nội dung hay đường dẫn ngoài tên file |
+| SSH-12 | Secret chỉ đi qua `redact.Secret`, được zero sau khi dùng; không vào log, lỗi, proto response hay crash report; `fuguevet secretlog` phải sạch |
+| SSH-13 | Host dùng `golang.org/x/crypto/ssh` và `ssh/knownhosts` từ **0.17 trở lên** (strict KEX, sửa Terrapin); repo ghim v0.58.0. Không gọi lệnh `ssh` bên ngoài |
+| SSH-14 | Không có `ssh.InsecureIgnoreHostKey` trong code không phải test; có luật lint hoặc test chặn. Nếu chạm cấu hình lint thì là đổi gate, ghi rõ trong PR cho chủ dự án |
+| SSH-15 | `HostKeyAlgorithms` lấy mặc định của `x/crypto` trừ `ssh-rsa` (SHA-1), trừ khi server không còn lựa chọn nào khác; khi đó hiện cảnh báo |
+| SSH-16 | Mọi giá trị nhập (`host`, `port`, `user`, `name`) được kiểm tra khi lưu (§3) để chặn option injection nếu sau này giá trị đi vào một CLI |
 
 ## 3. Mô hình dữ liệu
 
-Owner là package mới `internal/ssh` (cấu hình và tunnel), đường ghi duy nhất. Record được seal bằng vault record như các store khác của Fugue (TH-11 của [task hub](/dev-kit/core-harness/task-hub)); vault khoá thì danh sách chỉ còn `id`, `name` và scope.
+Owner là package mới `internal/sshconn` (mô hình, store và tunnel), đường ghi duy nhất. Lưu bằng SQL store và migration hiện có, seal như cách `internal/secretstore` và `internal/vault` lưu record; vault khoá thì danh sách chỉ còn `id`, `name` và scope. Package được thêm vào luật của `internal/arch`.
 
-| Trường | Kiểu | Ghi chú |
-| --- | --- | --- |
-| `id` | chuỗi | ID ngẫu nhiên do host cấp |
-| `name` | chuỗi | Duy nhất trong scope; hiện ở picker |
-| `host`, `port`, `user` | chuỗi, số, chuỗi | `port` mặc định 22; `host` là hostname hoặc IP, ví dụ `bastion.example.internal` |
-| `auth` | enum | `key_file`, `agent`, `password` |
-| `key_path` | chuỗi | Chỉ khi `key_file`; đường dẫn tuyệt đối tới file khoá |
-| `passphrase_secret` | secret ref | Chỉ khi `key_file` có passphrase và `save_mode` khác `never` |
-| `password_secret` | secret ref | Chỉ khi `password` và `save_mode` khác `never` |
-| `save_mode` | enum | `forever`, `until_restart`, `never` |
-| `proxy_jump` | ref | Cấu hình khác, một cấp, tuỳ chọn |
-| `trusted_host_keys` | danh sách | Fingerprint SHA256 (`SHA256:...`) đã được user Trust |
-| `scope` | enum | `global` (mọi workspace) hoặc `workspace` (kèm `workspace_id`) |
-| `revision` | số | Tăng mỗi lần ghi; client gửi `expected_revision` khi sửa |
+| Trường | Ghi chú |
+| --- | --- |
+| `id` | ULID từ cổng ID được inject |
+| `name` | Tối đa 100 rune, chỉ ký tự in được; duy nhất trong scope |
+| `host`, `port`, `user` | `host` là hostname hoặc IP, ví dụ `bastion.example.internal`, không có khoảng trắng, ký tự điều khiển hay `-` đứng đầu; `port` 1 đến 65535, mặc định 22; `user` theo cùng luật ký tự của `host` |
+| `auth` | `KEY_FILE`, `AGENT`, `PASSWORD` |
+| `key_path` | Đường dẫn tuyệt đối hoặc bắt đầu bằng `~/`; lưu đúng như nhập; không bao giờ lưu nội dung file |
+| `secret_ref` | Passphrase hoặc mật khẩu trong secret store, tuỳ chọn |
+| `save_mode` | `FOREVER`, `UNTIL_RESTART`, `NEVER` |
+| `proxy_jump_id` | Cấu hình khác, một cấp, tuỳ chọn (SSH-06) |
+| `trusted_host_keys` | Fingerprint SHA256; do `TrustHostKey` ghi |
+| `scope` | Global, hoặc Workspace kèm `workspace_id` |
+| `created_at`, `updated_at` | |
 
-- Xoá cấu hình đang được kết nối hay cấu hình khác dùng làm `proxy_jump` bị từ chối `ssh.in_use` kèm danh sách nơi dùng (chỉ tên).
-- Cấu hình `workspace` chỉ hiện và dùng được trong workspace của nó; cấu hình `global` không được tham chiếu secret của workspace.
+- `Save` nhận trường `redact.Secret` tuỳ chọn cho passphrase hoặc mật khẩu, xử lý theo `save_mode` (SSH-03).
+- **Xoá** cấu hình đang được kết nối dùng thì response **trả danh sách nơi dùng**; client cảnh báo user, rồi xoá được xác nhận bằng cờ.
+- Cấu hình Workspace chỉ hiện trong workspace của nó.
 
 ## 4. Bộ quản lý tunnel
 
-Owner `internal/ssh` giữ một **client SSH cho mỗi cấu hình**. Người dùng gọi:
-
 ```text
-Forward(ctx, cfgID, host, port) -> (addr, release)
+Forward(ctx, configID, remoteHost, remotePort) -> (localAddr, release, error)
 ```
 
-- `host` và `port` là đích phía bên kia tunnel, ví dụ `db.example.internal:5432`. `addr` là `127.0.0.1:<cổng ngẫu nhiên>`; `release` là handle trả lại khi xong.
-- **Đếm tham chiếu**: client SSH sống khi còn ít nhất một người dùng. Người dùng cuối cùng gọi `release` thì bắt đầu đếm **10 phút idle** rồi đóng (SSH-10).
-- **Vault khoá**: đóng mọi phiên **ngay**, kể cả đang có người dùng; người dùng nhận lỗi `ssh.vault_locked` ở lần đọc hoặc ghi kế tiếp.
-- **Dial timeout** 15 giây cho mỗi chặng (kể cả chặng ProxyJump); **keepalive** gửi mỗi 30 giây, ba lần không phản hồi thì coi là đứt.
-- **Reconnect một lần**: kết nối đứt khi đang có người dùng thì thử dựng lại **một lần**; thất bại thì báo `ssh.connection_lost` cho người dùng, không thử vô hạn. Cổng loopback giữ nguyên khi reconnect thành công.
-- Mỗi `Forward` mở một listener loopback riêng; mỗi kết nối tới listener mở một channel `direct-tcpip` tới đích. Listener đóng khi `release`.
-- Giới hạn mặc định: 32 listener mỗi cấu hình, 256 channel đồng thời mỗi client.
+- `remoteHost` và `remotePort` là đích phía bên kia, ví dụ `db.example.internal:5432`; `localAddr` là `127.0.0.1:<cổng ngẫu nhiên>`.
+- **Mỗi cấu hình một client SSH**, mọi forward dùng chung. **Đếm tham chiếu**: người dùng cuối cùng `release` thì client đóng sau **10 phút idle**; vault khoá thì đóng **ngay**.
+- Mỗi cấu hình có một **actor** sở hữu client (mẫu của `internal/coordinator/session.go`); mọi goroutine qua `supervise.Go` hoặc `hp.rt.goTask`, thời gian dùng clock được inject.
+- Mỗi kết nối local được accept mở một channel `direct-tcpip`, copy hai chiều và đóng cả hai phía khi một bên kết thúc.
+- **Tối đa 64 forward** mở cùng lúc cho mỗi cấu hình.
+- **Keepalive** `keepalive@openssh.com` mỗi 30 giây; hụt **3 lần** thì client coi là chết. **Dial và handshake timeout** 15 giây.
+- Sau một lần rớt bất ngờ, actor **reconnect một lần**; các forward đang có nhận lỗi và **không được phát lại**.
+- Xác thực: key file (passphrase tuỳ chọn), ssh-agent (`ssh/agent` qua `SSH_AUTH_SOCK`), hoặc mật khẩu từ secret store hay RAM. ProxyJump một cấp.
 
-## 5. known_hosts và trust
+## 5. known_hosts và Trust
 
-1. Host key của máy chủ được so với `~/.ssh/known_hosts` (đọc, kể cả dạng hash) và `trusted_host_keys` của cấu hình.
+1. Host key được so với `~/.ssh/known_hosts` (kể cả host hash) và các fingerprint đã Trust của cấu hình.
 2. **Khớp**: tiếp tục.
-3. **Chưa biết**: thẻ trong app hiện host, kiểu khoá và fingerprint SHA256, hỏi **Trust**. Trust lưu fingerprint vào `trusted_host_keys` của cấu hình, không ghi `known_hosts` (SSH-05). Từ chối thì tunnel không mở.
-4. **Đã biết nhưng khác**: cảnh báo **đỏ**, nêu fingerprint cũ và mới, không có nút "vẫn tiếp tục". Muốn chấp nhận key mới, user phải tự xoá dòng cũ trong `known_hosts` hoặc xoá fingerprint cũ khỏi cấu hình rồi kết nối lại.
+3. **Chưa biết**: lần thử kết thúc với `host_key_unknown` kèm fingerprint SHA256; app hiện thẻ hỏi **Trust**. `TrustHostKey(configID, fingerprint)` lưu fingerprint vào cấu hình, không ghi `known_hosts` (SSH-05).
+4. **Đã biết nhưng khác**: `host_key_changed` kèm fingerprint cũ và mới; thẻ **đỏ** có "Trust new key" và Cancel, **không có** "don't ask again" (SSH-04).
 5. Mỗi chặng của ProxyJump được kiểm riêng theo cùng luật.
 
-Yêu cầu Trust đi qua interaction owner như mọi yêu cầu hỏi user ([interaction](/dev-kit/core-harness/interaction)); không có đường trả lời nào ngoài user, và agent không thể Trust thay.
+Fingerprint và mọi chuỗi do server gửi chỉ hiện dạng text, đã bỏ hoặc làm hiện thấy ký tự điều khiển và bidi.
 
 ## 6. Import từ `~/.ssh/config`
 
-- Chỉ đọc sáu directive: `Host`, `HostName`, `Port`, `User`, `IdentityFile`, `ProxyJump`. Mẫu `Host` có ký tự đại diện (`*`, `?`) bị bỏ qua, chỉ lấy host có tên cụ thể.
-- **Không bao giờ chạy**: `ProxyCommand`, `LocalCommand`, `Match exec`, `PermitLocalCommand`, và mọi directive khác. `Include` chỉ theo khi file nằm trong `~/.ssh`; đường dẫn ngoài `~/.ssh` bị bỏ qua.
-- Giới hạn: file config tối đa 1 MiB, độ sâu `Include` tối đa 4, tối đa 500 host được liệt kê.
-- Import là thao tác **user chọn**: màn hình liệt kê host đọc được, user tick những host muốn tạo cấu hình. `IdentityFile` thành `key_path` (đã mở rộng `~`); `ProxyJump` chỉ được nhận khi đích là một host cũng được import hoặc đã có, một cấp.
-- Directive bị bỏ (đặc biệt lệnh) được liệt kê **tên** cho user thấy ("bỏ qua `ProxyCommand` của host X"), không in giá trị.
+- Parser **tự viết**, không thêm dependency. Chỉ đọc `~/.ssh/config`.
+- Chỉ đọc sáu keyword: `Host`, `HostName`, `Port`, `User`, `IdentityFile`, `ProxyJump` (chỉ chặng đầu). **Bỏ qua mọi thứ khác**, kể cả `ProxyCommand`, `LocalCommand`, `PermitLocalCommand`, `Match`, `KnownHostsCommand` và `IdentityAgent`. Mẫu `Host` có ký tự đại diện bị bỏ.
+- `Include` chỉ theo với file nằm dưới `~/.ssh` **sau khi resolve symlink**, tối đa **8 file** và **độ sâu 3**.
+- Chỉ mở rộng `%d`, `%u` và `~` trong `IdentityFile`.
+- Giới hạn: file tối đa **256 KiB**, mỗi dòng tối đa **4 KiB**.
+- Giá trị `host` hay `user` đọc được vẫn qua kiểm tra của §3: giá trị như `-oProxyCommand=...` bị từ chối.
+- Lỗi parse **không bao giờ lặp lại nội dung** file: chỉ có số dòng và mã lý do.
+- `ImportCandidates` trả danh sách ứng viên với các trường đã điền; user chọn một ứng viên thì form được điền sẵn, chưa lưu gì cho tới khi user Save.
 
 ## 7. Kiến trúc
 
 | Lớp | Thành phần |
 | --- | --- |
-| Gói host | `internal/ssh` (mô hình, tunnel, host key, import config), dùng `internal/secretstore` cho passphrase và mật khẩu, `internal/vault` để seal record và nhận tín hiệu khoá, `internal/platform/redact` cho `redact.Secret` |
-| Proto | `fugue.ssh.v1` (`SSHService`), chỉ cho principal `local` (§8) |
-| Desktop | Module `ssh` trong `desktop/src/renderer/modules/registry.ts`: màn quản lý ở Settings, picker dùng chung (§9), thẻ Trust |
+| Gói host | `internal/sshconn` (mô hình, store, tunnel, host key, parser), `internal/secretstore` cho passphrase và mật khẩu, `internal/vault` cho seal và tín hiệu khoá, `internal/platform/redact` cho `redact.Secret` |
+| Proto | `proto/fugue/ssh/v1/ssh.proto`, service `SshConfigService`, chỉ cho principal `local` |
+| Desktop | Slot riêng `ssh` đăng ký trong `desktop/src/renderer/modules/registry.ts`, màn đứng riêng như màn secret store; picker `SshConfigPicker`; handler IPC mở hộp thoại chọn file |
 
-## 8. Host API `fugue.ssh.v1`
+## 8. Host API `SshConfigService`
 
 | RPC | Ghi chú |
 | --- | --- |
-| `ListSSHConfigs` | Theo scope; cursor; vault khoá thì chỉ `id`, `name`, `scope` |
-| `GetSSHConfig` | Chi tiết, không bao giờ trả secret hay nội dung file khoá |
-| `CreateSSHConfig`, `UpdateSSHConfig` | `command_id`, `expected_revision`; secret gửi một chiều qua trường `redact.Secret` |
-| `DeleteSSHConfig` | Từ chối `ssh.in_use` khi còn dùng |
-| `PreviewSSHImport` | Đọc `~/.ssh/config`, trả danh sách host và tên directive bị bỏ; không ghi gì |
-| `ImportSSHConfigs` | Tạo cấu hình từ các host user chọn |
-| `TestSSHConfig` | Dựng phiên, kiểm host key, đóng; trả kết quả có mã lỗi ổn định |
-| `AnswerHostKeyTrust` | Trả lời thẻ Trust (chỉ từ client `local`) |
+| `List` | Theo scope; vault khoá thì chỉ `id`, `name`, scope |
+| `Get` | Chi tiết, chỉ có `has_secret`, không secret hay nội dung file khoá |
+| `Save` | Tạo hoặc cập nhật; kèm `redact.Secret` tuỳ chọn |
+| `Delete` | Trả danh sách nơi dùng; xoá được xác nhận bằng cờ |
+| `Duplicate` | Nhân bản cấu hình, không kèm secret |
+| `ImportCandidates` | Đọc `~/.ssh/config` như §6; chỉ đọc, không ghi |
+| `Test` | `Test(configID)` báo tiến trình qua các bước **DNS, TCP, handshake, host key, auth, jump, channel**; kết quả nêu bước thất bại |
+| `TrustHostKey` | `TrustHostKey(configID, fingerprint)` |
+| `ProvideSecret` | `ProvideSecret(configID, secret)` cho `save_mode = NEVER` |
 
-- Topic `ssh` phát thay đổi danh sách và trạng thái phiên (`idle`, `connecting`, `connected`, `closed`); event **chỉ mang metadata** (id, trạng thái, thời điểm), không host, không đường dẫn khoá.
-- Mã lỗi công khai: `ssh.not_found`, `ssh.revision_conflict`, `ssh.in_use`, `ssh.invalid_config`, `ssh.key_unreadable`, `ssh.host_key_unknown`, `ssh.host_key_changed`, `ssh.auth_failed`, `ssh.connection_lost`, `ssh.vault_locked`. Lỗi **không** kèm host, đường dẫn hay text do máy chủ gửi.
-- Agent **không** có tool nào chạm vào SSH: agent chỉ thấy kết nối database, và tunnel là chi tiết của host.
+- Lỗi có kiểu (typed): `host_key_unknown` (kèm fingerprint SHA256), `host_key_changed` (kèm fingerprint cũ và mới), `key_file_not_found` (chỉ tên file, không nội dung đường dẫn), `passphrase_required` (để UI hỏi passphrase). Lỗi không kèm host, đường dẫn đầy đủ hay text do máy chủ gửi.
+- Agent **không** có tool nào chạm vào SSH; tunnel là chi tiết của host.
 
 ## 9. Màn quản lý và picker dùng chung
 
-- **Màn quản lý** (Settings, mục SSH): danh sách theo scope, thêm, sửa, nhân bản, xoá, "Import from ~/.ssh/config", nút Test. Form có các trường §3; chọn `key_file` mở hộp thoại chọn file của hệ điều hành, chỉ lưu đường dẫn.
-- **Picker dùng chung**: một component trong kit ([UI kit](/dev-kit/core-harness/ui-kit)) cho phép chọn một cấu hình hoặc "Không dùng SSH", có nút "Thêm cấu hình..." mở form ngay trong picker. Form kết nối Database (tab SSH/SSL) dùng nó; Terminal và API client sau này dùng cùng component.
-- Cảnh báo cho user (không chặn): file khoá có quyền rộng hơn `0600` hiện cảnh báo "khoá có thể bị đọc bởi user khác", vẫn dùng được.
-- Thẻ Trust và cảnh báo đỏ đổi key theo §5; text host key hiện dưới dạng chữ thường, không render HTML.
+- **Màn quản lý** đứng riêng ở slot `ssh`: danh sách bên trái, form bên phải. Trường: Name, Host, Port, User, Authentication (Key file, ssh-agent, Password), Private key file, Passphrase hoặc Password (chỉ ghi), Save (Forever, Until restart, Never), ProxyJump (dropdown các cấu hình khác), Scope (Global, Workspace).
+- **File khoá** chọn bằng nút "Choose file..." mở hộp thoại hệ điều hành ở `~/.ssh` (handler `dialog.showOpenDialog` ở main process, kênh mới trong `desktop/src/shared/allowlist.ts` có giới hạn byte). Handler chỉ trả chuỗi đường dẫn; renderer không bao giờ đọc file, chỉ hiện đường dẫn.
+- **Import**: hộp thoại liệt kê ứng viên (§6).
+- **Duplicate và Delete**; Delete cảnh báo và liệt kê kết nối đang dùng.
+- **Test**: checklist trực tiếp các bước của `Test`; bước lỗi hiện lý do. Host key lạ hiện fingerprint và nút **Trust**; key đổi hiện cảnh báo đỏ với fingerprint cũ và mới, "Trust new key" và Cancel, không có "don't ask again".
+- **`SshConfigPicker`**: dropdown các cấu hình, nút "..." mở màn quản lý và nút copy. Form kết nối Database (tab SSH/SSL) dùng nó.
+- Trường passphrase và mật khẩu chỉ ghi: không điền sẵn, xoá sau khi Save, `autocomplete=off`. Cảnh báo (không chặn): file khoá có quyền rộng hơn `0600`.
 
 ## 10. Luồng dữ liệu
 
-1. Database cần mở kết nối có `ssh_config_id`. Engine gọi `Forward(ctx, cfgID, dbHost, dbPort)`.
-2. `internal/ssh` lấy secret (secret store, RAM, hoặc hỏi user nếu `never`), dựng chuỗi chặng (ProxyJump nếu có), dial với timeout.
-3. Mỗi chặng kiểm host key (§5); chưa biết thì chờ thẻ Trust.
-4. Xác thực theo `auth`; mở listener `127.0.0.1:<cổng>`; trả `addr` và `release`.
-5. Engine dựng DSN trỏ tới `addr` (bằng struct, không nối chuỗi) và kết nối như bình thường.
+1. Database cần mở kết nối có cấu hình SSH và gọi `Forward(ctx, configID, dbHost, dbPort)`.
+2. `internal/sshconn` lấy secret (secret store, RAM, hoặc `ProvideSecret` nếu `NEVER`), dựng chuỗi chặng (ProxyJump nếu có), dial với timeout.
+3. Mỗi chặng kiểm host key (§5); chưa biết thì kết thúc `host_key_unknown` để UI hỏi Trust rồi thử lại.
+4. Xác thực theo `auth`; mở listener loopback; trả `localAddr` và `release`.
+5. Engine database kết nối tới `localAddr` như bình thường.
 6. Khi pool database đóng, engine gọi `release`; hết người dùng thì đếm 10 phút rồi đóng client. Vault khoá thì đóng ngay.
 
 ## 11. Lỗi và trường hợp biên
 
 | Tình huống | Hành vi |
 | --- | --- |
-| File khoá không tồn tại, không phải file thường, hoặc lớn hơn 64 KiB | `ssh.key_unreadable`, không lặp lại đường dẫn hay nội dung |
+| File khoá không tồn tại | `key_file_not_found`, chỉ tên file |
+| File khoá không phải file thường hoặc lớn hơn 64 KiB | Từ chối; lỗi không lặp lại nội dung |
 | File khoá có quyền rộng hơn `0600` | Cảnh báo, vẫn dùng |
-| Khoá có passphrase mà chưa có secret và `save_mode` là `never` | Hỏi user mỗi lần; huỷ thì `ssh.auth_failed` |
-| `agent` mà `SSH_AUTH_SOCK` trống hoặc agent không có khoá | `ssh.auth_failed` kèm gợi ý "ssh-agent không có khoá", không lộ socket |
-| Host key đổi | `ssh.host_key_changed`, cảnh báo đỏ, không có đường vượt qua trong app |
-| Đứt kết nối khi đang dùng | Reconnect một lần; hỏng thì `ssh.connection_lost` |
-| Vault khoá khi đang forward | Đóng ngay mọi phiên, người dùng nhận `ssh.vault_locked` |
-| `proxy_jump` tạo vòng hoặc nhiều cấp | Từ chối lúc lưu `ssh.invalid_config` |
-| Host restart | Mọi phiên mất; `until_restart` mất secret, hỏi lại |
-| Máy chủ gửi banner hay thông báo lỗi dài | Coi là dữ liệu không tin cậy, bỏ khỏi lỗi công khai, cắt 4 KiB nếu hiển thị trong chi tiết chẩn đoán đã che |
+| Khoá có passphrase mà chưa có secret | `passphrase_required`, UI hỏi |
+| `AGENT` mà `SSH_AUTH_SOCK` trống hoặc agent không có khoá | Lỗi xác thực, không lộ đường dẫn socket |
+| Host key lạ | `host_key_unknown` kèm fingerprint, hỏi Trust |
+| Host key đổi | `host_key_changed`, cảnh báo đỏ, "Trust new key" hoặc Cancel |
+| Đứt kết nối khi đang dùng | Reconnect một lần; các forward đang có nhận lỗi, không phát lại |
+| Vault khoá khi đang forward | Đóng ngay mọi client; `UNTIL_RESTART` mất secret |
+| Quá 64 forward trên một cấu hình | Từ chối forward mới |
+| `proxy_jump_id` tạo vòng, trỏ chính nó hoặc tới cấu hình có jump riêng | Từ chối lúc lưu |
+| Server chỉ có `ssh-rsa` | Cho phép kèm cảnh báo (SSH-15) |
+| Giá trị `host` có khoảng trắng, ký tự điều khiển hay `-` đầu | Từ chối lúc lưu |
+| Config import quá lớn hoặc dòng quá dài | Từ chối kèm số dòng và mã lý do, không lặp lại nội dung |
+| Banner hay lỗi do máy chủ gửi | Dữ liệu không tin cậy, không đưa vào lỗi công khai |
 
 ## 12. Bảo mật
 
-Mọi việc của SSH tuân baseline của epic: secret chỉ là `redact.Secret` và được zero; không password, passphrase, host name, đường dẫn khoá hay banner trong log, lỗi, proto response hay crash report; mọi thứ máy chủ SSH gửi là **không tin cậy**; phụ thuộc được ghim và chạy `govulncheck` cho module thay đổi.
+Baseline của epic: secret chỉ là `redact.Secret` và được zero; không password, passphrase, host name, nội dung đường dẫn khoá hay banner trong log, lỗi, proto response hay crash report; mọi thứ máy chủ SSH gửi là **không tin cậy**; phụ thuộc được ghim và chạy `govulncheck` cho module thay đổi; mỗi mối đe doạ dưới đây có test.
 
 | Mối đe doạ | Giảm thiểu |
 | --- | --- |
-| MITM | Kiểm host key chặt (SSH-04). `InsecureIgnoreHostKey` bị cấm và lint bắt (SSH-14) |
-| Terrapin (CVE-2023-48795) | `x/crypto` từ 0.17 trở lên với strict KEX (SSH-13); test kiểm phiên bản đã ghim |
+| MITM | Kiểm host key chặt (SSH-04). `InsecureIgnoreHostKey` bị cấm trong code không phải test, có luật chặn (SSH-14) |
+| Terrapin (CVE-2023-48795) | `x/crypto` từ 0.17 trở lên với strict KEX (SSH-13); kiểm phiên bản đã ghim |
 | Lạm dụng agent forwarding | Không bao giờ xin agent forwarding (SSH-07) |
 | Đường dẫn khoá do renderer bị xâm nhập chọn | Host chỉ đọc như file khoá: file thường tối đa 64 KiB, không lặp lại trong lỗi; quyền rộng hơn `0600` thì cảnh báo (SSH-11) |
-| Parse config chạy lệnh | Directive chạy lệnh không bao giờ được thi hành (SSH-09, §6) |
+| Parse config chạy lệnh | Directive chạy lệnh không bao giờ được thi hành (SSH-09, §6); `Include` ngoài `~/.ssh` bị bỏ |
+| Giá trị host độc (option injection) | Kiểm tra khi lưu (SSH-16) |
 | Cổng forward bị process local truy cập | Chỉ bind loopback (SSH-08); database vẫn đòi xác thực riêng, ghi rõ cho user |
 | Secret trong log | `redact.Secret` và `fuguevet secretlog` (SSH-12) |
 
@@ -168,36 +181,38 @@ Mọi việc của SSH tuân baseline của epic: secret chỉ là `redact.Secre
 
 | Giới hạn | Mặc định |
 | --- | --- |
-| Dial timeout mỗi chặng | 15 s |
-| Keepalive | 30 s, ba lần hụt thì đứt |
-| Idle trước khi đóng phiên | 10 phút |
+| Dial và handshake timeout | 15 s |
+| Keepalive | 30 s, hụt 3 lần thì đứt |
+| Idle trước khi đóng client | 10 phút |
 | Reconnect tự động | 1 lần |
 | File khoá | 64 KiB |
-| File `~/.ssh/config` khi import | 1 MiB, `Include` sâu 4, 500 host |
-| Listener mỗi cấu hình / channel mỗi client | 32 / 256 |
+| File `~/.ssh/config` khi import | 256 KiB, dòng 4 KiB, `Include` tối đa 8 file và sâu 3 |
+| Forward mở cùng lúc mỗi cấu hình | 64 |
+| `name` | 100 rune |
 
 ## 14. Evidence
 
 | ID | Nội dung |
 | --- | --- |
-| **SSH-E01** | Host key: khớp `known_hosts` thì qua; host lạ hỏi Trust và lưu fingerprint vào cấu hình, `known_hosts` không đổi byte nào; key đổi cho `ssh.host_key_changed` và không có đường vượt qua |
-| **SSH-E02** | Server SSH giả có host key sai: không có mã nào dùng `InsecureIgnoreHostKey`; lint (`fuguevet`) báo lỗi khi thêm thử một lệnh gọi |
-| **SSH-E03** | `go.mod` ghim `golang.org/x/crypto` từ 0.17 trở lên; test client từ chối thương lượng khi server giả giả lập tấn công Terrapin (không có strict KEX) |
-| **SSH-E04** | Client không bao giờ gửi yêu cầu agent forwarding, kể cả khi config import có `ForwardAgent yes` |
-| **SSH-E05** | Đường dẫn khoá: thư mục, symlink tới file lớn, file 65 KiB, thiết bị đặc biệt đều bị từ chối `ssh.key_unreadable`; lỗi không chứa đường dẫn hay nội dung; quyền `0644` cho cảnh báo mà vẫn dùng được |
-| **SSH-E06** | Import: file config có `ProxyCommand`, `LocalCommand`, `Match exec`, `PermitLocalCommand` và `Include /etc/evil`: không lệnh nào chạy (file đánh dấu không được tạo), chỉ sáu directive được đọc, tên directive bị bỏ được báo, `Include` ngoài `~/.ssh` bị bỏ qua |
-| **SSH-E07** | Listener chỉ ở `127.0.0.1`; không nghe trên `0.0.0.0` hay IPv6 mọi giao diện |
-| **SSH-E08** | Đếm tham chiếu: hai `Forward` dùng một client; `release` cuối cùng, sau 10 phút idle (đồng hồ giả) thì đóng; `Forward` mới trong thời gian đó dùng lại client |
-| **SSH-E09** | Vault khoá: mọi phiên đóng ngay kể cả đang có người dùng; người dùng nhận `ssh.vault_locked`; không phiên nào mở lại khi vault còn khoá |
-| **SSH-E10** | Đứt kết nối: reconnect đúng một lần; lần hai thất bại báo `ssh.connection_lost`; keepalive hụt ba lần coi là đứt; dial timeout hoạt động với server không phản hồi |
-| **SSH-E11** | ProxyJump một cấp chạy được qua bastion giả; hai cấp, vòng và tự tham chiếu bị từ chối lúc lưu |
-| **SSH-E12** | `save_mode`: `forever` còn sau restart host, `until_restart` mất, `never` hỏi mỗi lần; record không chứa passphrase hay mật khẩu (kiểm bằng quét byte) |
-| **SSH-E13** | Secret, host, đường dẫn khoá và banner do server giả gửi không có trong log, lỗi, proto response hay crash report (`fuguevet secretlog` sạch, kèm quét đầu ra) |
-| **SSH-E14** | Xoá cấu hình đang dùng hoặc đang là `proxy_jump` của cấu hình khác bị từ chối `ssh.in_use` |
-| **SSH-E15** | Shot sáng và tối: màn quản lý, form có `key_file` và cảnh báo quyền khoá, thẻ Trust, cảnh báo đỏ đổi key, picker dùng chung, màn import |
-| **SSH-E16** | `govulncheck` sạch cho `internal/ssh`; `bun audit` sạch cho phần desktop thay đổi |
+| **SSH-E01** | Store: cấu hình còn sau khi host restart; Workspace chỉ hiện trong workspace của nó; mỗi `save_mode` hoạt động đúng; secret không bao giờ được trả về (chỉ `has_secret`) |
+| **SSH-E02** | Validation: `host` có khoảng trắng, ký tự điều khiển hay `-` đầu, `port` ngoài 1 đến 65535, `name` quá 100 rune đều bị từ chối; ProxyJump vòng, tự trỏ và hai cấp bị từ chối |
+| **SSH-E03** | Delete cấu hình đang được dùng trả danh sách nơi dùng; chỉ xoá khi có cờ xác nhận |
+| **SSH-E04** | Parser: mọi directive bị bỏ (kể cả `ProxyCommand`, `LocalCommand`, `PermitLocalCommand`, `Match`, `KnownHostsCommand`, `IdentityAgent`) và không lệnh nào chạy; `Include` ngoài `~/.ssh` bị bỏ qua; vòng `Include`; file quá 256 KiB; giá trị `host` như `-oProxyCommand=...` bị từ chối; lỗi parse chỉ có số dòng và mã lý do; có fuzz `FuzzParseSSHConfig` |
+| **SSH-E05** | Tunnel qua server SSH giả và qua bastion giả có một jump chuyển dữ liệu hai chiều |
+| **SSH-E06** | Host key: khớp thì qua; host lạ cho `host_key_unknown` kèm fingerprint; key đổi cho `host_key_changed` kèm cũ và mới; `TrustHostKey` không đổi byte nào của `known_hosts`; không có đường "don't ask again" |
+| **SSH-E07** | Không có `ssh.InsecureIgnoreHostKey` trong code không phải test (luật lint hoặc test báo lỗi khi thêm thử) |
+| **SSH-E08** | `go.mod` ghim `golang.org/x/crypto` từ 0.17 trở lên; test strict KEX với server giả |
+| **SSH-E09** | Client không bao giờ xin agent forwarding hay pty |
+| **SSH-E10** | Khoá: key có và không passphrase, ssh-agent qua socket agent giả, khoá sai; file thiếu cho `key_file_not_found`; thiếu passphrase cho `passphrase_required`; file lớn hơn 64 KiB hoặc không phải file thường bị từ chối; quyền rộng hơn `0600` cảnh báo mà vẫn dùng; lỗi không chứa nội dung |
+| **SSH-E11** | Listener luôn ở loopback (`127.0.0.1`), không bao giờ `0.0.0.0` hay `::` |
+| **SSH-E12** | Đếm tham chiếu: `release` cuối cùng, sau 10 phút idle (clock giả) thì client đóng; vault khoá đóng ngay và `UNTIL_RESTART` mất secret |
+| **SSH-E13** | Server rớt giữa luồng: reconnect đúng một lần, forward đang có nhận lỗi; keepalive hụt 3 lần coi là đứt trên clock giả; dial timeout 15 s; vượt 64 forward bị từ chối |
+| **SSH-E14** | `Test` báo đúng bước thất bại trong DNS, TCP, handshake, host key, auth, jump, channel |
+| **SSH-E15** | Passphrase, mật khẩu và nội dung đường dẫn không có trong log hay lỗi (bắt log); `fuguevet secretlog` sạch; không goroutine rò (`goleak`) |
+| **SSH-E16** | Shot sáng và tối: màn rỗng, form key file đã điền, hộp thoại import, Test đang chạy, Test đạt, host key lạ, host key đổi (đỏ), picker mở |
+| **SSH-E17** | `govulncheck` sạch cho `internal/sshconn`; `bun audit` sạch cho phần desktop thay đổi; `task arch` đạt |
 
 ## 15. Phụ thuộc
 
-- Cần trước: `internal/secretstore` và `internal/vault` (đã có); [interaction](/dev-kit/core-harness/interaction) cho thẻ Trust; [desktop renderer](/dev-kit/core-harness/desktop-renderer) (H-60) và [UI kit](/dev-kit/core-harness/ui-kit) (H-51) cho màn quản lý và picker.
+- Cần trước: `internal/secretstore` và `internal/vault` (đã có); [desktop renderer](/dev-kit/core-harness/desktop-renderer) (H-60) và [UI kit](/dev-kit/core-harness/ui-kit) (H-51) cho màn quản lý và picker.
 - Người dùng: [Database](/dev-kit/core-harness/database) (H-59); sau này Terminal (H-54) và API client (H-58).
