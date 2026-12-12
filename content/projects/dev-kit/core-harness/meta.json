@@ -18,6 +18,8 @@
     "ask-plan",
     "tasks",
     "task-hub",
+    "ssh",
+    "database",
     "context-engine",
     "workspace-memory",
     "model-adapter",
