@@ -15,11 +15,13 @@ Trạng thái: **v0.2, ngày 2026-11-08, thiết kế đã chốt khi chủ dự
 - giới hạn người quyết định `lead` và `policy`;
 - thêm TR-E07 và TR-E08.
 
+**v0.8 (2026-12-12), đề xuất, chờ chủ dự án duyệt, Fugue FUG-242:** một lần gọn ngữ cảnh là một item `notice` duy nhất đổi mã tại chỗ (`status` → `compacted` hoặc `compact_failed`) qua revision (§3, [vendor runtime §5.1.1](/dev-kit/core-harness/vendor-runtime)).
+
 **v0.7 (2026-12-08), đề xuất, chờ chủ dự án duyệt, Fugue FUG-238:** item `subagent` mang tiến trình thật (§3). Metadata thêm id task của vendor, cờ `background`, số bước, tên tool gần nhất và thời lượng; trạng thái thêm `cancelled` được dùng cho subagent bị dừng. Ánh xạ Claude (§4) nhận cả tool `Agent` lẫn `Task`, và cập nhật item từ `task_started`, `task_progress`, `task_notification`. Item của một lượt đã kết thúc vẫn nhận revision mới (§5), nên subagent chạy nền kết thúc muộn cập nhật đúng hàng của nó. **v0.6 (2026-12-04), đề xuất, chờ chủ dự án duyệt, Fugue FUG-177:** delta mang `kind` của item (§5) để client dựng được item chưa có bản bền, nhờ đó `reasoning` stream được như `assistant_message`. §5 ghi rõ những gì stream: chữ của `assistant_message` và `reasoning`; input và output của tool chưa stream (hàng tool hiện khi item được ghi). Evidence TR-E09.
 
-**v0.5 (2026-12-03), chủ dự án duyệt 2026-12-03 (base-doc PR #89), Fugue FUG-167:** TR-06 đổi "bỏ có chủ đích" thành *adapt*: event đã biết thành item lặng hoặc trạng thái sống của lượt đang chạy (`VendorSession.activity`), không bị bỏ.
+**v0.6 (2026-12-04), đề xuất, chờ chủ dự án duyệt, Fugue FUG-177:** delta mang `kind` của item (§5) để client dựng được item chưa có bản bền, nhờ đó `reasoning` stream được như `assistant_message`. §5 ghi rõ những gì stream: chữ của `assistant_message` và `reasoning`; input và output của tool chưa stream (hàng tool hiện khi item được ghi). Evidence TR-E09.
 
-**v0.5 (2026-12-12), đề xuất, chờ chủ dự án duyệt, Fugue FUG-242:** một lần gọn ngữ cảnh là một item `notice` duy nhất đổi mã tại chỗ (`status` → `compacted` hoặc `compact_failed`) qua revision (§3, [vendor runtime §5.1.1](/dev-kit/core-harness/vendor-runtime)).
+**v0.5 (2026-12-03), chủ dự án duyệt 2026-12-03 (base-doc PR #89), Fugue FUG-167:** TR-06 đổi "bỏ có chủ đích" thành *adapt*: event đã biết thành item lặng hoặc trạng thái sống của lượt đang chạy (`VendorSession.activity`), không bị bỏ.
 
 **v0.4 (2026-12-03), chủ dự án duyệt 2026-12-03 (base-doc PR #88), Fugue FUG-133:** TR-06 gộp event lạ lặp lại thành một notice cho mỗi loại trong một phiên (có bộ đếm; tham chiếu lần lặp lại vào log `DEBUG`), và cho phép adapter bỏ có chủ đích các event sổ sách đã biết kèm log `DEBUG`; TR-E02 cập nhật.
 
@@ -66,7 +68,7 @@ Ngoài phạm vi: tìm kiếm toàn văn (C), export (C), rewind và fork (H-15)
 | `task_link` | task ID, agent ID, trạng thái ([orchestration](/dev-kit/core-harness/orchestration)) | Tóm tắt kết quả |
 | `usage` | token vào, ra, cache; chi phí nếu vendor báo | — |
 | `quota` | account ID, cửa sổ, mức đã dùng, thời điểm reset | — |
-| `notice` | mức (`info`, `warning`, `error`), mã (v0.3 thêm `possible_secret`; v0.5 thêm `status`, `compacted`, `compact_failed`) | Text; với `possible_secret` là danh sách kết quả đã che ([git guard §3.3](/dev-kit/core-harness/git-guard#33-quét-cuối-lượt)). **(v0.5, FUG-242)** Một lần gọn ngữ cảnh là một notice: `status` với chữ `compacting` là trạng thái đang chạy, `compacted` là đã xong, `compact_failed` là stream kết thúc khi chưa xong. Host đổi mã bằng cách nâng revision của chính item đó (cùng `id`, cùng lượt); status lặp lại chỉ nâng revision. Revision giữ nguyên trong audit, chỉ phần hiển thị gộp |
+| `notice` | mức (`info`, `warning`, `error`), mã (v0.3 thêm `possible_secret`; v0.8 thêm `status`, `compacted`, `compact_failed`) | Text; với `possible_secret` là danh sách kết quả đã che ([git guard §3.3](/dev-kit/core-harness/git-guard#33-quét-cuối-lượt)). **(v0.5, FUG-242)** Một lần gọn ngữ cảnh là một notice: `status` với chữ `compacting` là trạng thái đang chạy, `compacted` là đã xong, `compact_failed` là stream kết thúc khi chưa xong. Host đổi mã bằng cách nâng revision của chính item đó (cùng `id`, cùng lượt); status lặp lại chỉ nâng revision. Revision giữ nguyên trong audit, chỉ phần hiển thị gộp |
 
 Mỗi item có: `item_id`, `session_id`, `turn_id`, `kind`, `seq` (sequence lúc tạo), `revision` tăng mỗi lần cập nhật, `created_at`, `updated_at`, tham chiếu tới event gốc (TR-05), và hai cờ của TR-09 (`content_truncated`, `raw_truncated`) kèm kích thước gốc.
 
