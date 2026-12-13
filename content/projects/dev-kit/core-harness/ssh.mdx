@@ -65,7 +65,7 @@ Owner là package mới `internal/sshconn` (mô hình, store và tunnel), đư�
 ## 4. Bộ quản lý tunnel
 
 ```text
-Forward(ctx, configID, remoteHost, remotePort) -> (localAddr, release, error)
+Forward(ctx, configID, workspaceId, remoteHost, remotePort) -> (localAddr, release, error)
 ```
 
 - `remoteHost` và `remotePort` là đích phía bên kia, ví dụ `db.example.internal:5432`; `localAddr` là `127.0.0.1:<cổng ngẫu nhiên>`.
