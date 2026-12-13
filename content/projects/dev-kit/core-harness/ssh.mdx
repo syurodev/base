@@ -65,7 +65,7 @@ Owner là package mới `internal/sshconn` (mô hình, store và tunnel), đư�
 ## 4. Bộ quản lý tunnel
 
 ```text
-Forward(ctx, configID, remoteHost, remotePort) -> (localAddr, release, error)
+Forward(ctx, configID, workspaceId, remoteHost, remotePort) -> (localAddr, release, error)
 ```
 
 - `remoteHost` và `remotePort` là đích phía bên kia, ví dụ `db.example.internal:5432`; `localAddr` là `127.0.0.1:<cổng ngẫu nhiên>`.
@@ -121,7 +121,7 @@ Fingerprint và mọi chuỗi do server gửi chỉ hiện dạng text, đã b�
 | `ProvideSecret` | `ProvideSecret(configID, secret)` cho `save_mode = NEVER` |
 
 - Lỗi có kiểu (typed): `host_key_unknown` (kèm fingerprint SHA256), `host_key_changed` (kèm fingerprint cũ và mới), `key_file_not_found` (chỉ tên file, không nội dung đường dẫn), `passphrase_required` (để UI hỏi passphrase). Lỗi không kèm host, đường dẫn đầy đủ hay text do máy chủ gửi.
-- Agent **không** có tool nào chạm vào SSH; tunnel là chi tiết của host.
+- Agent **không** có tool nào chạm vào `SshConfigService`; tunnel là chi tiết của host. Ngoại lệ duy nhất: tool chung của [agent mở màn hình](/dev-kit/core-harness/agent-ui) (H-63) chỉ mở màn SSH và điền sẵn bản nháp không bí mật; user tự Save, agent không lưu, không Test, không Trust.
 
 ## 9. Màn quản lý và picker dùng chung
 

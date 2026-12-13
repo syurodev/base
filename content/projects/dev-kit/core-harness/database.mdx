@@ -85,7 +85,7 @@ Hai đối tượng dùng **một engine phía host** (`internal/database`); lu�
 
 ## 5. Host API `DatabaseService`
 
-Proto `proto/fugue/database/v1`, service `DatabaseService`, chỉ cho principal `local`; tool agent đi qua `fugue mcp-bridge`.
+Proto `proto/fugue/database/v1`, service `DatabaseService`, chỉ cho principal `local`; tool agent đi qua `fugue mcp-bridge`. Ngoài ra agent mở màn kết nối và điền sẵn bản nháp không bí mật qua tool chung của [agent mở màn hình](/dev-kit/core-harness/agent-ui) (H-63), không qua `DatabaseService`; user tự Save.
 
 | Nhóm | RPC |
 | --- | --- |
