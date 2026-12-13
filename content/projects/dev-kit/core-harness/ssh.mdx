@@ -135,7 +135,7 @@ Fingerprint và mọi chuỗi do server gửi chỉ hiện dạng text, đã b�
 
 ## 10. Luồng dữ liệu
 
-1. Database cần mở kết nối có cấu hình SSH và gọi `Forward(ctx, configID, dbHost, dbPort)`.
+1. Database cần mở kết nối có cấu hình SSH và gọi `Forward(ctx, configID, workspaceId, dbHost, dbPort)`.
 2. `internal/sshconn` lấy secret (secret store, RAM, hoặc `ProvideSecret` nếu `NEVER`), dựng chuỗi chặng (ProxyJump nếu có), dial với timeout.
 3. Mỗi chặng kiểm host key (§5); chưa biết thì kết thúc `host_key_unknown` để UI hỏi Trust rồi thử lại.
 4. Xác thực theo `auth`; mở listener loopback; trả `localAddr` và `release`.
@@ -188,6 +188,9 @@ Baseline của epic: secret chỉ là `redact.Secret` và được zero; không 
 | File khoá | 64 KiB |
 | File `~/.ssh/config` khi import | 256 KiB, dòng 4 KiB, `Include` tối đa 8 file và sâu 3 |
 | Forward mở cùng lúc mỗi cấu hình | 64 |
+| Channel (kết nối đang chuyển dữ liệu) cùng lúc mỗi cấu hình, cộng dồn qua mọi forward của nó | 256; kết nối vượt giới hạn bị đóng ngay, forward vẫn sống |
+| Host key dạng chứng chỉ (`*-cert-v01`) | Không được đề nghị trong v1: `known_hosts` được so trên key thường, nên chứng chỉ không thể thành đường vòng qua key đã thu hồi hay đã đổi |
+| Tham số của `Forward` | Nhận thêm `workspaceId`: `Forward(ctx, configID, workspaceId, remoteHost, remotePort)`, để cấu hình theo Workspace chỉ dùng được trong Workspace của nó |
 | `name` | 100 rune |
 
 ## 14. Evidence
