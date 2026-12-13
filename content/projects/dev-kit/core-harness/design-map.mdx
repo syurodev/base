@@ -138,7 +138,7 @@ Một mảng chỉ được đánh dấu **Đã chốt** khi trang của nó tr�
 | H-58 | **Module API client** dùng env từ secret store | Chưa | — | B (sau H-54 đến H-57) | H-53 |
 | H-59 | **Module Database**: engine `internal/database` cho user và agent (PostgreSQL, MySQL/MariaDB), kết nối qua cấu hình SSH dùng chung, file `.sql` trong workspace, grid sửa dữ liệu, tool agent (đọc tự do, ghi qua duyệt, từ chối prod), lịch sử mã hoá, danh sách mối đe doạ | Đã chốt (v0.1) | [Database](/dev-kit/core-harness/database) | B (sau H-54 đến H-57) | H-53, H-62 |
 | H-62 | **Cấu hình SSH**: danh sách cấu hình dùng chung (Database, sau này Terminal và API client), tunnel một client mỗi cấu hình, kiểm host key với `known_hosts`, import `~/.ssh/config` chỉ đọc sáu directive, Host API `SshConfigService`, danh sách mối đe doạ | Đã chốt (v0.1) | [Cấu hình SSH](/dev-kit/core-harness/ssh) | B (trước H-59) | H-60, H-51 |
-| H-63 | **Agent mở màn hình và điền sẵn form cho user**: ba tool `mcp__fugue__` (list_screens, open, prefill) trên registry màn hình ở host, chỉ điền trường không bí mật, user tự bấm Save, giao qua topic `ui` tới cửa sổ của workspace, marker và banner, giới hạn và audit, danh sách mối đe doạ | Đã chốt (v0.1) | [Agent mở màn hình](/dev-kit/core-harness/agent-ui) | B (sau H-62) | H-42, H-47, H-60, H-62 |
+| H-63 | **Agent mở màn hình và điền sẵn form cho user**: ba tool `mcp__fugue__` (list_screens, open, prefill) trên registry màn hình ở host, chỉ điền trường không bí mật, user tự bấm Save, giao qua topic `ui` tới cửa sổ của workspace, marker và banner, giới hạn và audit, danh sách mối đe doạ | Đã chốt (v0.1) | [Agent mở màn hình](/dev-kit/core-harness/agent-ui) | B (sau H-62) | H-24, H-42, H-47, H-59, H-60, H-62 |
 
 ## H. Vòng đời, chất lượng, vận hành
 
