@@ -188,6 +188,9 @@ Baseline của epic: secret chỉ là `redact.Secret` và được zero; không 
 | File khoá | 64 KiB |
 | File `~/.ssh/config` khi import | 256 KiB, dòng 4 KiB, `Include` tối đa 8 file và sâu 3 |
 | Forward mở cùng lúc mỗi cấu hình | 64 |
+| Channel (kết nối đang chuyển dữ liệu) cùng lúc mỗi cấu hình, cộng dồn qua mọi forward của nó | 256; kết nối vượt giới hạn bị đóng ngay, forward vẫn sống |
+| Host key dạng chứng chỉ (`*-cert-v01`) | Không được đề nghị trong v1: `known_hosts` được so trên key thường, nên chứng chỉ không thể thành đường vòng qua key đã thu hồi hay đã đổi |
+| Tham số của `Forward` | Nhận thêm `workspaceId`: `Forward(ctx, configID, workspaceId, remoteHost, remotePort)`, để cấu hình theo Workspace chỉ dùng được trong Workspace của nó |
 | `name` | 100 rune |
 
 ## 14. Evidence
