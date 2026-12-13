@@ -20,6 +20,7 @@
     "task-hub",
     "ssh",
     "database",
+    "agent-ui",
     "context-engine",
     "workspace-memory",
     "model-adapter",

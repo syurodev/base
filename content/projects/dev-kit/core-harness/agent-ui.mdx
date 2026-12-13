@@ -1,0 +1,235 @@
+---
+title: Agent mở màn hình và điền sẵn form
+description: H-63 — agent mở màn hình của app và điền sẵn form cho user qua ba tool mcp__fugue__ (list_screens, open, prefill); registry màn hình khai báo ở host; chỉ điền giá trị không bí mật, user tự bấm Save; giới hạn, audit, danh sách mối đe doạ.
+---
+
+# Agent mở màn hình và điền sẵn form
+
+Trạng thái: **v0.1 (2026-12-13), chủ dự án duyệt các quyết định ở FUG-300 (2026-12-13).** Fugue FUG-300 và FUG-301. Mảng H-63 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map). Dùng tool MCP của Fugue theo [vendor runtime](/dev-kit/core-harness/vendor-runtime) VR-13, event stream và principal `session` của [Host API](/dev-kit/core-harness/host-api), policy của [interaction](/dev-kit/core-harness/interaction). Người dùng đầu tiên: [cấu hình SSH](/dev-kit/core-harness/ssh) (H-62), kho secret, [module Database](/dev-kit/core-harness/database) (H-59). Phần việc: H-63a là trang này, H-63b là tool và registry phía host (FUG-302), H-63c là bên nhận ở desktop và các module đầu tiên (FUG-303).
+
+## 1. Mục đích và phạm vi
+
+User nói với agent: "tạo kết nối database mới tới bản replica staging qua bastion". Agent mở đúng màn hình, điền những gì nó biết, và **user hoàn tất rồi bấm Save**. Agent chỉ **điền sẵn bản nháp**; nó không lưu, không thấy secret và không bấm được gì khác.
+
+| Trong phạm vi | Ngoài phạm vi |
+| --- | --- |
+| Ba tool chung: liệt kê màn hình, mở màn hình, gửi bản nháp | Agent bấm Save, Delete, Trust, Test hoặc bất kỳ nút nào |
+| Registry màn hình khai báo ở host, mỗi module tự đăng ký | Điền secret (mật khẩu, passphrase, token, nội dung khoá) |
+| Giao tới cửa sổ desktop của workspace của phiên qua event stream | Mở màn hình ở workspace khác, hoặc giao tới client không phải desktop |
+| Marker trường do agent điền, banner, hỏi trước khi ghi đè form đang sửa | Agent đọc lại giá trị user đã nhập trong form |
+| Rate limit, audit, hiện trong transcript | Ghi nội dung vào file bằng đường này (file tool lo, không phải trang này) |
+
+## 2. Quyết định
+
+| ID | Quyết định |
+| --- | --- |
+| UIA-01 | **Chỉ điền sẵn, user bấm Save** (chủ dự án quyết định 2026-12-13). Agent mở màn hình và điền trường không bí mật; user gõ mật khẩu hay passphrase, xem lại form và lưu. Agent không bao giờ lưu cấu hình và không bao giờ thấy secret |
+| UIA-02 | **Một lớp dùng chung** cho mọi module (chủ dự án quyết định 2026-12-13): ba tool chung chạy trên một **registry màn hình**; mỗi module đăng ký màn hình và các trường agent được điền (Database, SSH, Secrets, Jira và module sau này) |
+| UIA-03 | Ba tool thêm vào bridge MCP cạnh các tool `mcp__fugue__*` hiện có: `fugue_ui_list_screens`, `fugue_ui_open`, `fugue_ui_prefill` (§4) |
+| UIA-04 | Registry nằm **ở host** (`internal/uiactions`) để host kiểm tra; desktop không quyết định màn nào hay trường nào hợp lệ. Mỗi màn có id, tiêu đề, module sở hữu, loại item (tuỳ chọn) và danh sách trường; mỗi trường có tên, kiểu, giới hạn byte và validator (§3) |
+| UIA-05 | **Trường secret không bao giờ được đăng ký**; host từ chối ngay khi đăng ký và lần nữa khi prefill, trước khi bất cứ thứ gì tới desktop (§3.2) |
+| UIA-06 | Host **từ chối** trường lạ, màn lạ và giá trị không qua validator hay giới hạn byte; không bao giờ lẳng lặng bỏ trường (§5) |
+| UIA-07 | Giao qua **topic `ui` của event stream**, theo phạm vi workspace của phiên và nêu tên phiên; không có cửa sổ nào đăng ký thì kết quả là `no_window` (§6) |
+| UIA-08 | Mọi thứ agent đặt vào form là **không tin cậy**: trường do agent điền có marker tới khi user sửa; ký tự điều khiển, bidi và ký tự định dạng vô hình được làm hiện thấy (§7) |
+| UIA-09 | Màn mở do agent có **banner nêu tên phiên** với nút Dismiss; **không có gì tự lưu**; điền sẵn vào form đang có chỉnh sửa chưa lưu thì **hỏi user trước** (§7) |
+| UIA-10 | Agent **không bao giờ** kích hoạt Save, Delete, Trust hay Test; không có đường RPC nào từ `internal/uiactions` tới các thao tác đó (§8) |
+| UIA-11 | Giới hạn: **10 lần mở hoặc điền mỗi phiên mỗi phút**, cộng giới hạn dung lượng bản nháp và số trường (§9) |
+| UIA-12 | Mọi yêu cầu được **audit chỉ với tên trường, không bao giờ giá trị**, và hiện trong transcript như một tool call thường (§8) |
+| UIA-13 | Chỉ principal `session` của phiên có tool này; item (nếu có) phải **thấy được trong workspace của phiên**; màn ngoài workspace đó bị từ chối (§5) |
+
+## 3. Registry màn hình
+
+### 3.1 Mô hình
+
+Owner là package mới `internal/uiactions`, đăng ký trong luật của `internal/arch`. Registry là bộ nhớ trong, dựng lúc host khởi động từ các lời gọi `Register` của từng module; không lưu xuống đĩa.
+
+| Trường của màn hình | Ghi chú |
+| --- | --- |
+| `id` | Chuỗi ổn định dạng `module.screen`, ví dụ `ssh.config`; duy nhất trong registry |
+| `title` | Tiêu đề hiển thị, một dòng |
+| `module` | Module sở hữu (`ssh`, `secrets`, `database`...) |
+| `item_kind` | Loại item màn có thể mở sẵn (ví dụ cấu hình SSH); trống nếu màn không có item |
+| `fields` | Các trường agent được điền; có thể rỗng (màn chỉ để mở, như Secrets) |
+
+| Trường của field | Ghi chú |
+| --- | --- |
+| `name` | Duy nhất trong màn |
+| `type` | `text`, `int`, `enum`, `bool`, `path`, `ref` (tham chiếu tới item khác, phải thấy được trong workspace); **không có kiểu `secret`** |
+| `max_bytes` | Giới hạn byte của giá trị sau khi mã hoá UTF-8 |
+| `validator` | Hàm do module cung cấp; luật của module dùng lại luật lưu của nó (ví dụ SSH dùng luật của [SSH §3](/dev-kit/core-harness/ssh#3-mô-hình-dữ-liệu), tức SSH-16) |
+
+### 3.2 Cấm secret
+
+- Lúc đăng ký, host từ chối field có `type` secret, và field có tên khớp từ nhạy cảm `passphrase`, `password`, `token`, `secret` hay `key_material`. Đăng ký lỗi thì host **không khởi động registry của module đó** và ghi một lỗi rõ ràng (fail closed). Cách khớp tên chính xác (toàn từ, tách theo dấu gạch dưới) là **Đề xuất**.
+- Lúc prefill, host kiểm lần nữa theo cùng luật, nên một registry cấu hình sai không tạo được đường prefill secret.
+- `key_path` của SSH là field kiểu `path`: nó chỉ chứa **đường dẫn** tới file khoá (SSH-02) và được phép; nội dung khoá không có đường nào vào.
+- Tên field đặt ở đăng ký, không do agent đặt: agent chỉ chọn trong danh sách đã đăng ký.
+
+### 3.3 Đăng ký đầu tiên
+
+| Màn | Module | Trường agent được điền | Ghi chú |
+| --- | --- | --- | --- |
+| `ssh.config` (mới hoặc sửa) | SSH | `name`, `host`, `port`, `user`, `auth`, `key_path`, `save_mode`, `proxy_jump`, `scope` | Không có passphrase hay mật khẩu (UIA-05) |
+| `secrets.list` | Secrets | không có | **Chỉ mở**: màn secret store; không trường nào |
+| Màn kết nối Database | Database | Đăng ký ở D1d (FUG-291) | Bài D1d tự khai báo trường theo luật trang này |
+| Mở file `.sql` | Database | Chỉ mở (D1f) | `item_id` là đường dẫn tương đối trong root của workspace; không điền nội dung file (Đề xuất, §10) |
+
+- `auth` nhận `KEY_FILE`, `AGENT` hoặc `PASSWORD`; chọn `PASSWORD` chỉ đặt kiểu xác thực, user vẫn tự gõ mật khẩu (UIA-01). `save_mode` và `scope` là enum của SSH-03 và SSH-01.
+- `proxy_jump` là `ref` tới cấu hình SSH khác phải thấy được trong workspace; dạng giá trị (id hay tên) là **Đề xuất**: tên, host phân giải ở host, giữ luật một cấp của SSH-06.
+
+## 4. Ba tool
+
+Ba tool khai báo cạnh `fugue_task_done` và `fugue_task_cancel` theo cùng mẫu của VR-13: phục vụ qua `fugue mcp-bridge`, đi qua `Decide`, tên đầy đủ trong `--allowedTools` là `mcp__fugue__fugue_ui_list_screens`, `mcp__fugue__fugue_ui_open`, `mcp__fugue__fugue_ui_prefill`. Chúng chỉ mở cho principal `session` ([Host API §7](/dev-kit/core-harness/host-api#7-principal-và-tin-cậy)).
+
+| Tool | Tham số | Kết quả |
+| --- | --- | --- |
+| `fugue_ui_list_screens` | không có | Danh sách màn mà phiên này được dùng: `id`, `title`, `item_kind` và các field (tên, kiểu, `max_bytes`); không bao giờ có field secret |
+| `fugue_ui_open` | `screen`, `item_id` (tuỳ chọn) | Mở màn, nếu có `item_id` thì mở sẵn trên item đó; trả kết quả giao (§6) |
+| `fugue_ui_prefill` | `screen`, `draft` (map tên field tới giá trị) | Gửi bản nháp giá trị không bí mật; mở màn nếu chưa mở; trả kết quả giao (§6) |
+
+- Cả ba **không đổi dữ liệu của user** nên chạy không hỏi duyệt ở mọi approval mode (VR-13): đây là **Đề xuất**, vì việc điền sẵn chưa lưu gì và user là người xác nhận cuối cùng (UIA-01). Nếu chủ dự án muốn hỏi duyệt thì chỉ cần bỏ tên tool khỏi danh sách tự khai báo.
+- `fugue_ui_list_screens` không tính vào rate limit (§9, Đề xuất); `fugue_ui_open` và `fugue_ui_prefill` có tính.
+- Tool không có tham số nào nhận tên cửa sổ hay workspace: đích luôn là workspace của phiên (UIA-13).
+
+## 5. Luồng và kiểm tra ở host
+
+```text
+user -> agent -> mcp__fugue__fugue_ui_* -> host (kiểm tra) -> topic ui -> desktop mở màn + bản nháp -> user hoàn tất và Save
+```
+
+1. User nhờ agent. Agent gọi `fugue_ui_list_screens` (nếu chưa biết) rồi `fugue_ui_open` hoặc `fugue_ui_prefill`.
+2. Bridge nối host bằng token theo phiên. **Principal được kiểm trước khi parse thân yêu cầu.**
+3. Host kiểm theo thứ tự, lỗi nào gặp trước thì trả lỗi đó:
+   1. Rate limit của phiên (§9).
+   2. Màn **phải tồn tại** trong registry.
+   3. `item_id`, nếu có, phải **thấy được trong workspace của phiên** và đúng `item_kind` của màn.
+   4. Với `prefill`: dung lượng bản nháp và số trường trong giới hạn (§9); **mỗi field phải được đăng ký**, qua kiểm secret (§3.2), qua `max_bytes` và validator. **Field lạ bị từ chối, không bao giờ bị bỏ lặng lẽ**; một field sai thì **cả bản nháp bị từ chối**, không gửi bản nháp một phần.
+4. Qua hết thì host ghi audit và phát yêu cầu lên topic `ui` (§6).
+5. Desktop nhận, mở màn trong slot cạnh màn hiện tại và điền bản nháp (§7). User sửa, nhập secret và bấm Save; lúc đó **user** gọi RPC lưu của module, như mọi lần lưu khác.
+
+Lỗi có kiểu, đưa về agent như kết quả tool: `unknown_screen`, `unknown_field`, `secret_field`, `invalid_value` (kèm tên field, không kèm giá trị), `too_large`, `item_not_visible`, `rate_limited`. Tên mã là **Đề xuất**. Lỗi không lặp lại giá trị agent gửi.
+
+## 6. Giao tới desktop
+
+- Topic mới **`ui`** trên event stream ([Host API §6](/dev-kit/core-harness/host-api#6-event-stream)), phạm vi theo `workspace_id`. Event mang: loại (`open` hoặc `prefill`), `screen`, `item_id`, `draft`, `session_id` và nhãn phiên, `request_id`.
+- Desktop của workspace subscribe topic này; chỉ cửa sổ của đúng workspace nhận, nên phiên ở workspace A **không bao giờ** mở được màn trong cửa sổ của workspace B (UIA-13).
+- Topic `ui` là topic **tạm**, không catch-up: một yêu cầu không có cửa sổ đón thì không xếp hàng chờ. Loại topic là **Đề xuất**; lý do: bản nháp cũ bật ra khi user mở cửa sổ lần sau là hành vi bất ngờ.
+- Kết quả trả về agent:
+
+| Kết quả | Khi nào |
+| --- | --- |
+| `delivered` | Có ít nhất một cửa sổ của workspace đang subscribe và đã nhận yêu cầu. Chỉ có nghĩa "đã giao", không nghĩa user đã nhìn hay chấp nhận |
+| `no_window` | Không có cửa sổ desktop nào của workspace đang subscribe; không có gì được giữ lại. Agent nên nói với user mở app |
+
+- Giá trị `draft` đi qua event stream tới desktop và **không** vào audit, log hay lỗi (UIA-12); transcript chỉ thấy lời gọi tool như mọi tool khác (§8).
+- Event mang `draft` nhỏ hơn giới hạn của §9, nên không chạm `SendMaxBytes` của stream (HA-07).
+
+## 7. Hợp đồng UI
+
+Phần này là hợp đồng cho H-63c; dựng bằng component của [UI kit](/dev-kit/core-harness/ui-kit) và [desktop renderer](/dev-kit/core-harness/desktop-renderer).
+
+| Mục | Hành vi |
+| --- | --- |
+| Mở màn | Màn mở trong **slot cạnh** màn hiện tại; **không bao giờ cướp focus** bàn phím từ editor user đang gõ |
+| Banner | Màn mở do agent hiện banner nêu tên phiên đã mở, với nút **Dismiss**; banner không tự biến mất khi user chưa sửa |
+| Marker | Mỗi trường do agent điền có marker nhìn thấy được tới khi user **sửa** trường đó |
+| Ký tự vô hình | Giá trị đi qua bộ làm sạch ký tự vô hình có sẵn: ký tự điều khiển, bidi (Trojan Source) và ký tự định dạng Cf **hiện thấy** (ví dụ dạng mã `U+202E`), không bị ẩn hay thi hành |
+| Không tự lưu | Điền xong form vẫn **chưa lưu**: không save, không test, không trust, không xoá |
+| Secret | Trường secret để **trống**, nhận focus kèm gợi ý "Type the password" |
+| Form đang sửa | Form đã có chỉnh sửa chưa lưu thì hỏi **"Replace with the agent's draft?"**; từ chối thì bản nháp bị bỏ, không giữ lại |
+| Nhiều yêu cầu | Yêu cầu mới cho cùng màn trong khi chưa xử lý thay yêu cầu cũ (Đề xuất), không chồng nhiều banner |
+| Module | Mỗi module đăng ký một **prefill adapter** ở desktop: áp bản nháp vào form, báo form có đang dirty, báo trường nào do agent điền. Dạng hàm cụ thể là **Đề xuất** của H-63c |
+
+Giá trị hiển thị vẫn là text thuần, không là HTML hay đường link tự bấm. Đường dẫn do agent điền chỉ hiện như chuỗi; desktop không đọc file ở đường dẫn đó (đúng SSH-11: chỉ host mới đọc khi handshake).
+
+## 8. Bảo mật
+
+Baseline của epic (FUG-300): mọi thứ agent đặt vào form là không tin cậy; secret field không bao giờ điền được và host từ chối trước khi tới desktop; agent chỉ mở màn trong cửa sổ của workspace mình và không bao giờ kích hoạt Save, Delete, Trust hay Test; mọi lần mở và điền bị giới hạn tần suất, được audit và hiện trong transcript.
+
+- **Audit:** mỗi yêu cầu ghi phiên, workspace, màn, loại (open hay prefill), **tên field** và kết quả. Không có giá trị, không có đường dẫn.
+- **Transcript:** mỗi yêu cầu là một tool call của phiên, hiện như tool Fugue khác ([transcript](/dev-kit/core-harness/transcript)).
+- **Không có đường tới Save:** `internal/uiactions` không import và không gọi service nào của module (lưu, xoá, trust, test); arch rule chặn. Module chỉ đăng ký validator thuần.
+- **Log:** giá trị không vào log, lỗi, crash report (SSH-12 mở rộng).
+
+| ID | Mối đe doạ | Giảm thiểu | Test |
+| --- | --- | --- | --- |
+| UIA-T01 | **Prompt injection** từ nội dung agent đọc (file, trang web, kết quả query) khiến agent điền host độc hay hạ SSL | Mọi giá trị là không tin cậy: marker, banner, validator (host theo SSH-16), user xem trước và tự Save; Test và Trust không có đường agent (UIA-10). **Đề xuất:** field `ssl_mode` của Database chỉ nhận giá trị không yếu hơn `require`; nhãn môi trường không điền được (user chọn, DB-06). Host key lạ vẫn phải user Trust (SSH-04) | UIA-E05, UIA-E06 |
+| UIA-T02 | **Lấy secret** qua prefill (agent điền secret vào form để lộ, hoặc kéo secret ra) | Không có field secret (UIA-05); kiểm ở đăng ký và ở prefill; agent không đọc được giá trị form | UIA-E02 |
+| UIA-T03 | **Spam và cướp focus**: agent mở liên tục, hoặc ép user dừng việc đang gõ | 10 yêu cầu mỗi phiên mỗi phút; mở vào slot cạnh, không lấy focus từ editor; yêu cầu mới thay yêu cầu cũ chưa xử lý | UIA-E07, UIA-E09 |
+| UIA-T04 | **Mở chéo workspace** | Chỉ giao tới cửa sổ của workspace của phiên; item phải thấy được trong workspace đó | UIA-E04 |
+| UIA-T05 | **Trojan Source**: ký tự bidi hoặc vô hình đảo thứ tự hiển thị của host, user hay đường dẫn | Làm hiện thấy mọi ký tự điều khiển, bidi, Cf; validator của trường kiểu host và user từ chối chúng ở host | UIA-E08 |
+| UIA-T06 | **Màn hoặc trường giả** (`screen` hay tên field không có trong registry, hoặc id gần giống) | Chỉ id đã đăng ký; khớp chính xác, không chuẩn hoá mềm; field lạ bị từ chối cả bản nháp (UIA-06) | UIA-E03 |
+| UIA-T07 | **Ghi đè công việc user đang làm** | Form đang sửa chưa lưu thì hỏi trước; không bao giờ ghi đè lặng lẽ | UIA-E09 |
+| UIA-T08 | **Tự lưu** do lỗi code hay lời gọi khéo | Không có đường RPC từ `uiactions` tới Save; desktop không gọi Save sau khi áp bản nháp | UIA-E10 |
+| UIA-T09 | **Lộ giá trị qua log hay audit** | Audit chỉ tên field; lỗi không lặp giá trị; bắt log trong test | UIA-E11 |
+| UIA-T10 | **Phiên khác dùng tool** (token của phiên khác, hay client không phải `session`) | Principal kiểm trước khi parse thân yêu cầu; token chỉ mở tool của đúng phiên (HA-06) | UIA-E04 |
+
+## 9. Giới hạn
+
+| Giới hạn | Mặc định | Nguồn |
+| --- | --- | --- |
+| Mở hoặc điền mỗi phiên | **10 mỗi phút** | FUG-302 |
+| Dung lượng bản nháp (tổng byte các giá trị) | **8 KiB** | Đề xuất |
+| Số field trong một bản nháp | **32** | Đề xuất |
+| `max_bytes` mỗi field | Do module đặt; **mặc định 1 KiB** nếu không khai báo | Đề xuất |
+| `item_id` | 256 byte | Đề xuất |
+| Cửa sổ rate limit | Cửa sổ trượt 60 s, clock inject | Đề xuất (cách đếm) |
+
+- Rate limit đếm theo phiên, tính cả yêu cầu bị từ chối vì không hợp lệ (để agent không dò registry vô hạn). Đó là **Đề xuất**; `fugue_ui_list_screens` không tính.
+- Vượt giới hạn trả `rate_limited` kèm thời gian có thể thử lại; không xếp hàng.
+
+## 10. Cách module dùng
+
+1. Module khai báo màn và field ở host (`Register`), kèm validator dùng lại luật lưu của chính module; trường secret thì không khai báo.
+2. Module đăng ký **prefill adapter** ở slot của nó trong `desktop/src/renderer/modules/registry.ts`: áp bản nháp vào form, báo dirty, đánh dấu field do agent điền.
+3. Module viết test: field lạ, secret, giá trị ngoài validator, item khác workspace (UIA-E02 đến UIA-E04) cho màn của mình.
+
+Người dùng đầu tiên:
+
+| Module | Việc làm |
+| --- | --- |
+| SSH (H-62), H-63b và H-63c | Đăng ký `ssh.config` (§3.3); adapter ở màn quản lý SSH (mới và sửa); không có tool nào chạm SSH ngoài việc mở form ([SSH §8](/dev-kit/core-harness/ssh#8-host-api-sshconfigservice)) |
+| Secrets, H-63b và H-63c | Đăng ký `secrets.list` chỉ để mở; không có trường |
+| Database, D1d | Đăng ký màn kết nối khi D1d land: user nói "kết nối qua bastion", agent điền `host`, `port`, cấu hình SSH tham chiếu; không điền mật khẩu |
+| Database, D1f | Mở file `.sql` trong workspace với thanh kết nối; **Đề xuất:** v0.1 chỉ mở, không điền nội dung hay chọn kết nối; thay nội dung file vẫn là việc của file tool qua duyệt |
+| Jira và module sau này | Dùng cùng registry; trang module nêu màn và field |
+
+## 11. Lỗi và trường hợp biên
+
+| Tình huống | Hành vi |
+| --- | --- |
+| Không có cửa sổ của workspace | `no_window`, không giữ yêu cầu |
+| Màn không có trong registry | `unknown_screen` |
+| Field không đăng ký, hoặc tên giống field secret | `unknown_field` hoặc `secret_field`; cả bản nháp bị từ chối |
+| Giá trị không qua validator hay vượt `max_bytes` | `invalid_value` kèm tên field |
+| `item_id` thuộc workspace khác hoặc đã xoá | `item_not_visible`, không phân biệt hai trường hợp |
+| Bản nháp vượt 8 KiB hay 32 field | `too_large` |
+| Vượt 10 yêu cầu mỗi phút | `rate_limited` |
+| Form đang sửa, user từ chối thay | Bản nháp bị bỏ; form giữ nguyên |
+| User đóng màn khi chưa lưu | Như đóng form thường; không ghi gì |
+| Host key lạ khi user Test sau đó | Luồng Trust của SSH, do user |
+
+## 12. Evidence
+
+| ID | Nội dung |
+| --- | --- |
+| **UIA-E01** | Registry: đăng ký màn và field hợp lệ; `fugue_ui_list_screens` chỉ trả màn và field đã đăng ký, không có field secret |
+| **UIA-E02** | Trường giống secret (passphrase, password, token, secret, key material) bị từ chối ở đăng ký và ở prefill; `key_path` kiểu `path` được phép |
+| **UIA-E03** | Màn lạ, field lạ và id giả bị từ chối; bản nháp có một field sai thì cả bản nháp bị từ chối, không gửi gì |
+| **UIA-E04** | Item của workspace khác bị từ chối; không có cửa sổ của workspace khác nhận event; phiên khác hoặc principal không phải `session` không gọi được; principal kiểm trước khi parse thân |
+| **UIA-E05** | Validator host và user của SSH từ chối khoảng trắng, ký tự điều khiển, `-` đầu (SSH-16); host độc qua prefill bị từ chối |
+| **UIA-E06** | Không có đường nào cho agent kích hoạt Save, Delete, Trust hay Test: test arch báo lỗi khi `uiactions` import service của module; prefill không tạo thay đổi nào trong store |
+| **UIA-E07** | Rate limit: yêu cầu thứ 11 trong 60 s bị `rate_limited` trên clock giả; sang cửa sổ mới thì hoạt động lại |
+| **UIA-E08** | Draft chứa bidi và Cf (ví dụ `U+202E`) hiện thấy ở form; ký tự điều khiển trong trường kiểu host bị host từ chối |
+| **UIA-E09** | Dirty form hỏi "Replace with the agent's draft?"; từ chối thì giữ nguyên; màn mở không cướp focus của editor đang gõ |
+| **UIA-E10** | Sau prefill desktop không gọi RPC Save; chỉ thao tác của user mới lưu |
+| **UIA-E11** | Audit chỉ có tên field, không giá trị; log, lỗi và crash report không chứa giá trị draft (bắt log); `fuguevet secretlog` sạch; không goroutine rò (`goleak`) |
+| **UIA-E12** | Giao: có cửa sổ thì `delivered`, không có thì `no_window` và không giữ yêu cầu |
+| **UIA-E13** | Shot sáng và tối (FUG-303): agent mở SSH với bản nháp có marker và banner; xác nhận form dirty; draft có bidi hiện thấy; không tự lưu |
+| **UIA-E14** | `task arch` đạt; mỗi file không quá 500 dòng; coverage từ 80% |
+
+## 13. Phụ thuộc
+
+- Cần trước: [vendor runtime](/dev-kit/core-harness/vendor-runtime) (bridge MCP, VR-13), [Host API](/dev-kit/core-harness/host-api) (event stream, principal `session`), [interaction](/dev-kit/core-harness/interaction) (policy tool Fugue), [desktop renderer](/dev-kit/core-harness/desktop-renderer) và [UI kit](/dev-kit/core-harness/ui-kit).
+- Khi H-63b land, [Host API §6](/dev-kit/core-harness/host-api#6-event-stream) thêm topic `ui` (tạm); trang này là nơi thiết kế, không sửa Host API ở đây.
+- Người dùng: [cấu hình SSH](/dev-kit/core-harness/ssh) (H-62), Secrets, [Database](/dev-kit/core-harness/database) (H-59: D1d và D1f), Jira và module sau này.
