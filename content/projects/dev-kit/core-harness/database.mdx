@@ -40,7 +40,8 @@ Hai đối tượng dùng **một engine phía host** (`internal/database`); lu�
 | DB-07 | Query là file `.sql` thường trong workspace, mở trong editor file có sẵn, thêm **thanh kết nối**. Lựa chọn kết nối của file được nhớ trong app state, **không** ghi vào file (không có comment header) |
 | DB-08 | Form kết nối có tab **General** (URL hoặc từng trường, nhận URL `jdbc:`; lưu mật khẩu Forever, Until restart hoặc Never), **SSH/SSL** (cấu hình SSH dùng chung, SSL mode, file CA, chứng chỉ và khoá client), **Schemas** và **Advanced** (cột nhạy cảm). Tab General có Connection type `default` hoặc `URL only` và dropdown Database lấy từ `ListDatabases` (vẫn gõ tay được). Mọi kết nối có màu, comment và hành động Duplicate |
 | DB-09 | Mật khẩu và mật khẩu khoá client là secret ref tới `internal/secretstore`, `save_mode` như SSH-03. Không có DSN hay mật khẩu trong record, log hay lỗi |
-| DB-10 | Một **pool cho mỗi kết nối**, mở ở lần dùng đầu, đóng sau 10 phút idle và ngay khi vault khoá; pool **không được tính là idle** khi còn session mở |
+| DB-10 | Một **pool cho mỗi kết nối**, mở ở lần dùng đầu, đóng sau 10 phút idle và ngay khi vault khoá; pool **không được tính là idle** khi còn session mở. Kết nối PostgreSQL **không đặt database** còn có thêm một pool cho mỗi database được duyệt (DB-26) |
+| DB-26 | **Nhiều database trên một kết nối PostgreSQL.** Kết nối PostgreSQL không đặt database liệt kê mọi database từ `ListDatabases` (xếp theo tên) trong cây; mỗi database mở pool riêng ở lần mở nút đầu tiên và duyệt schema, đối tượng, cột, DDL và tab bảng (chỉ đọc) như database của chính kết nối. Kết nối có đặt database chỉ hiện database đó. Nếu `ListDatabases` lỗi hoặc không trả gì thì cây quay về một nút database mặc định của server. Pool phụ dùng đúng endpoint, tunnel SSH, TLS và secret đã lưu của kết nối, chỉ đổi tên database; tên phải qua luật định danh và nằm trong kết quả `ListDatabases` (cache ngắn 30 giây mỗi kết nối), nếu không thì bị từ chối với `InvalidArgument`. Tối đa **4 pool phụ** mỗi kết nối: khi đầy, pool ít dùng gần đây nhất đang không có lease bị đóng trước và pool đang dùng không bao giờ bị đóng. Save, Delete và vault khoá đóng mọi pool của kết nối; pool phụ đóng khi idle như pool chính. File `.sql` (thanh kết nối), transaction, sửa grid, export và tool agent `fugue_db_*` **vẫn chạy trên database của chính kết nối**; muốn chạy SQL trên database khác thì đặt database đó vào kết nối |
 | DB-11 | Mỗi file `.sql` hoặc tab bảng có **session riêng**, giữ một kết nối database riêng: `SET`, bảng tạm và transaction không rò giữa các session. Session đóng khi tab đóng hoặc sau **30 phút idle**; tối đa **16 session mở** mỗi kết nối; đóng tab thì huỷ query đang chạy |
 | DB-12 | `RunQuery` trả `query_id`; trang đầu **500 dòng** (cấu hình được tới 5.000); cursor idle đóng sau **5 phút** |
 | DB-13 | Grid giữ tối đa **50.000 dòng** rồi dừng và gợi ý Export; export stream trên host, không giới hạn 50.000 |
@@ -91,7 +92,7 @@ Proto `proto/fugue/database/v1`, service `DatabaseService`, chỉ cho principal 
 | --- | --- |
 | Kết nối | `ListConnections`, `GetConnection`, `SaveConnection`, `DeleteConnection`, `DuplicateConnection`, `ParseConnectionUrl`, `ListDatabases` |
 | Thử kết nối | `TestConnection`: chạy từng bước tunnel, TCP, SSL, auth, database, rồi `SELECT 1`; trả phiên bản server |
-| Session và query | `OpenSession`, `CloseSession`, `RunQuery`, `FetchPage`, `FetchCell`, `CancelQuery`, `TransactionState`, `Commit`, `Rollback` |
+| Session và query | `OpenSession` (kèm `database` tuỳ chọn cho tab bảng của database khác), `CloseSession`, `RunQuery`, `FetchPage`, `FetchCell`, `CancelQuery`, `TransactionState`, `Commit`, `Rollback` |
 | Lịch sử và export | `ListHistory`, `ClearHistory`, `ExportResult` |
 | Schema | `ListSchemas`, `ListObjects`, `DescribeTable`, `TableDdl`, `RefreshSchema`, `CompletionSnapshot` |
 | Sửa grid | `PreviewChanges`, `ApplyChanges` |
@@ -135,7 +136,7 @@ Giới hạn request: SQL tối đa 1 MiB. Mỗi RPC mới phải có trong `des
 - **Lazy theo cấp**: cây hiện connection, database, schema, nhóm đối tượng (Tables, Views, ...), rồi đối tượng; `schema_filter` quyết định cái gì được liệt kê.
 - `ListSchemas`, `ListObjects` (bảng, view, materialized view, sequence, hàm; chỉ tên), `DescribeTable` (cột với kiểu, nullable, default, comment; khoá chính; khoá unique; index; khoá ngoại hai chiều; số dòng ước lượng), `TableDdl` (PostgreSQL: Fugue tự dựng `CREATE TABLE` với mọi định danh được quote; MySQL: `SHOW CREATE TABLE`), `RefreshSchema`, `CompletionSnapshot` (bảng và cột của schema đã chọn, tối đa 20.000 cột hoặc 2 MiB, kèm cờ `truncated`).
 - PostgreSQL đọc `pg_catalog` (không dùng `information_schema` vì chậm và ẩn đối tượng role không dùng được) bằng query tham số `$1`; số dòng ước lượng từ `pg_class.reltuples`. MySQL đọc `information_schema` với tham số bind; số dòng từ `TABLE_ROWS`. Đọc catalog dùng kết nối trong pool, không dùng session của user.
-- **Cache** theo kết nối, database và schema; vô hiệu bởi `RefreshSchema` và sau mỗi statement DDL kết thúc trong luồng query.
+- **Cache** theo kết nối, database và schema; vô hiệu bởi `RefreshSchema` và sau mỗi statement DDL kết thúc trong luồng query. Save và Delete xoá mọi mục của kết nối, kể cả của các database phụ (DB-26). Mẫu cột nhạy cảm dạng `schema.table.column` áp dụng ở mọi database của kết nối.
 - **Kết quả một phần**: thiếu quyền trên một schema hay đối tượng thì trả phần đọc được kèm danh sách cảnh báo, không lỗi cả lời gọi.
 - Tên schema, bảng, cột đến từ server nên **không tin cậy**: không nội suy vào SQL (dùng tham số bind, hoặc quote định danh khi bắt buộc), gửi tới client dạng text thuần, tên cắt ở 1 KiB và comment ở 4 KiB.
 
@@ -243,6 +244,7 @@ Baseline của epic: secret chỉ là `redact.Secret`; không mật khẩu, DSN,
 | Cursor idle | 5 phút |
 | Pool idle | 10 phút |
 | Session idle | 30 phút; tối đa 16 session mở mỗi kết nối |
+| Pool phụ (database khác) | Tối đa 4 mỗi kết nối; danh sách database cache 30 giây |
 | Dòng giữ trong grid | 50.000 |
 | Text một ô | 64 KiB, `FetchCell` tới 16 MiB |
 | Nhị phân một ô | Preview 64 byte hex kèm độ dài |
