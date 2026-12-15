@@ -1,0 +1,343 @@
+---
+title: Module API client
+description: "H-58 — module API client cho user và agent trên một engine phía host: REST trước, mô hình trao đổi nhiều thông điệp để gRPC, WebSocket và socket cắm vào sau; collection là file trong workspace; môi trường lấy biến từ kho secret; agent gửi qua duyệt; chống SSRF, rò secret và phản hồi độc; danh sách mối đe doạ."
+---
+
+# Module API client
+
+Trạng thái: **v0.1 (2026-12-15), PM duyệt 2026-12-15 theo uỷ quyền của chủ dự án; chủ dự án chọn làm module này trước IDE.** Mảng H-58 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map). Dùng [kho secret](/dev-kit/core-harness/host-api) (§5.5 của Host API) cho biến bí mật, [editor file](/dev-kit/core-harness/file-editor) (H-61) cho file collection, [interaction](/dev-kit/core-harness/interaction) cho duyệt của agent và nhãn môi trường, [an toàn nội dung](/dev-kit/core-harness/content-safety) cho dữ liệu trả về, và [cấu hình SSH](/dev-kit/core-harness/ssh) (H-62) cho API chỉ tới được qua bastion (giai đoạn 3). Cùng khuôn với [module Database](/dev-kit/core-harness/database) (H-59).
+
+## 1. Mục đích và phạm vi
+
+User soạn, gửi và xem phản hồi của request HTTP tới API của mình, gom request thành collection, đổi môi trường (dev, uat, stg, prod) mà không sửa request, và giữ secret ngoài file. Agent đọc collection và gửi request qua tool của Fugue, mọi lần gửi đều theo luật duyệt. REST đi trước; gRPC, WebSocket, SSE và socket thô cắm vào sau mà **không phải đổi mô hình dữ liệu, file collection, proto hay màn hình**.
+
+| Trong phạm vi (giai đoạn 1 và 2) | Ngoài phạm vi |
+| --- | --- |
+| Request HTTP và HTTPS: method, URL, query, header, body (JSON, text, XML, form, multipart, file), auth cơ bản | Chạy script JavaScript trước hoặc sau request |
+| Collection là thư mục file trong workspace, môi trường và biến, kế thừa header và auth theo thư mục | Đồng bộ qua đám mây của Fugue (dùng git cho việc chia sẻ) |
+| Biến bí mật lấy từ kho secret, không bao giờ nằm trong file | Mock server, load test, tạo tài liệu API |
+| Phản hồi: trạng thái, header, body, thời gian từng pha, cookie, chuỗi redirect | Hiển thị HTML phản hồi như trang web sống |
+| Lịch sử mã hoá sau vault | Trình khám phá schema GraphQL (GraphQL gửi như HTTP, xem §5.2) |
+| Trích giá trị từ phản hồi vào biến và kiểm tra khai báo (không code) | Nhập tự động từ mọi công cụ khác ngoài các định dạng ở §5.5 |
+| Tool cho agent: liệt kê, mô tả, gửi (qua duyệt) | Cho agent sửa collection ngoài đường ghi file có sẵn |
+| Import curl, collection Postman, OpenAPI, file `.http`; export curl | gRPC, WebSocket, SSE, socket thô: chỉ **mô hình và chỗ cắm** ở trang này, mỗi giao thức có đặc tả riêng khi tới lượt (§12) |
+
+## 2. Quyết định
+
+| ID | Quyết định |
+| --- | --- |
+| AC-01 | **Một engine host** `internal/apiclient` phục vụ cả UI và agent; không có đường thứ hai tới mạng. Renderer không có quyền mạng và không bao giờ tự gửi request |
+| AC-02 | **Mô hình trao đổi (`Exchange`) là dòng sự kiện, không phải một cặp request và response.** Mỗi lần gửi tạo một `Exchange` phát các sự kiện có thứ tự: `started`, `connected`, `sent`, `received`, `closed`, `error`. HTTP là trường hợp một `sent` và một `received`. Thiết kế này để gRPC streaming, WebSocket và SSE dùng lại cùng proto, cùng lịch sử và cùng khung timeline (§12) |
+| AC-03 | **Giao thức là một giao diện `Transport`** do engine cài (`http` trong giai đoạn 1). Request có `protocol` và phần `target` riêng của giao thức; phần dùng chung (tên, môi trường, biến, auth kế thừa, extract, assert, ghi chú) không đổi giữa các giao thức |
+| AC-04 | **Collection là file thường trong workspace**, dưới `.fugue/api/`, mỗi request một file YAML, mỗi thư mục có `collection.yaml`. Đọc được bằng mắt, diff được, review được trong PR, agent đọc được bằng tool file. Không có file nhị phân hay cơ sở dữ liệu riêng cho collection (§4) |
+| AC-05 | **Không có secret trong file.** Biến bí mật chỉ giữ **tên secret** trong kho secret; giá trị được host mở niêm phong ở thời điểm gửi và không bao giờ trả về renderer hay agent (§6) |
+| AC-06 | **Môi trường** là file `.fugue/api/environments/<tên>.yaml` có **nhãn môi trường bắt buộc** (`dev`, `uat`, `stg`, `prod` hoặc nhãn tuỳ biến), như DB-06. Nhãn quyết định cảnh báo cho user và duyệt cho agent (§8) |
+| AC-07 | **User không bao giờ bị chặn, chỉ bị cảnh báo** (như DB-03): một cảnh báo trước khi gửi method ghi tới môi trường `prod`, tắt được theo môi trường; host riêng hoặc IP loopback và nội bộ vẫn gửi được, riêng địa chỉ metadata đám mây (`169.254.169.254` và tương đương) có cảnh báo đỏ |
+| AC-08 | **Agent bị giới hạn cứng:** chỉ gửi tới host nằm trong danh sách `origins` của môi trường đã chọn, không theo redirect ra ngoài, không gửi tới dải địa chỉ nội bộ và metadata trừ khi môi trường khai báo rõ, mọi lần gửi qua duyệt theo nhãn (§8), không bao giờ tắt kiểm TLS |
+| AC-09 | **Kiểm TLS luôn bật mặc định.** User tắt được theo từng request với biểu ngữ cảnh báo cố định trên request và phản hồi; agent không bao giờ tắt được |
+| AC-10 | Khai báo thay cho script: **extract** (lấy giá trị từ phản hồi vào biến theo JSONPath, header, regex) và **assert** (trạng thái, JSONPath, header, thời gian). Không có đường chạy code do request hay collection mang vào |
+| AC-11 | Kết quả của API tới agent là **dữ liệu không tin cậy** theo content-safety: nằm trong khối `data` rõ ràng, header nhạy cảm bị bỏ, secret đã biết bị che (§9) |
+| AC-12 | **Phản hồi không bao giờ thành mã chạy được ở renderer.** HTML, SVG và JavaScript chỉ hiện dạng text; ảnh raster hiện qua blob sau khi host nhận dạng đúng loại; không tự biến URL thành link (§10) |
+| AC-13 | Lịch sử được **seal** sau vault, lưu request với biến chưa thay (không giá trị bí mật) và phản hồi đã che, giữ 30 ngày hoặc 2.000 mục mỗi workspace, giới hạn nào đến trước |
+| AC-14 | Mọi secret, URL đã thay biến, header xác thực và body không vào log, lỗi, proto response ngoài phần user chủ động yêu cầu xem, hay crash report; text lỗi của thư viện mạng được làm sạch |
+| AC-15 | **Mở collection không bao giờ tự gửi gì.** Một repo vừa clone có thể mang request độc; gửi chỉ xảy ra khi user bấm Send hoặc agent gọi tool qua duyệt |
+| AC-16 | **Biến động giới hạn ở hàm thuần:** `{{$uuid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`, `{{$randomInt}}`. Không có biến đọc env của process host, file hay lệnh |
+
+## 3. Engine `internal/apiclient`
+
+| Thành phần | Trách nhiệm |
+| --- | --- |
+| `Resolver` | Thay biến `{{name}}` theo thứ tự ưu tiên: biến của request, biến của thư mục chồng lên nhau (con thắng cha), biến của môi trường, biến động; trả bản đã thay và bản chỉ có biến không bí mật cho việc hiển thị |
+| `Transport` (giao diện) | `Open(ctx, Target) (Conn, error)`; `Conn` gửi và nhận thông điệp, báo thời gian từng pha, đóng được. `http` là bản đầu |
+| `Policy` | Quyết định cho một lần gửi: nhãn môi trường, loại người gọi (user hay agent), method, đích; trả `allow`, `warn`, `approve` hoặc `deny` kèm lý do |
+| `Egress` | Phân giải DNS, ghim IP đã kiểm, chặn dải bị cấm cho agent, giới hạn redirect, đo thời gian từng pha |
+| `Store` | Đọc và ghi file collection và môi trường qua đường file của workspace; chỉ mục tên và id |
+| `History` | Lịch sử sealed |
+| `Redactor` | Che giá trị secret đã biết và header nhạy cảm trên mọi đường ra |
+
+- Mọi goroutine qua `supervise.Go`. Mỗi `Exchange` có context riêng, hủy được bằng `Cancel` và khi client ngắt kết nối hay vault khoá.
+- Engine không import `internal/app`; `internal/app` ghép nó sau Host API như `internal/database`.
+
+## 4. File collection và môi trường
+
+### 4.1 Cấu trúc thư mục
+
+```text
+.fugue/api/
+  collection.yaml              # gốc: tên, biến, auth và header kế thừa
+  users/
+    collection.yaml            # thư mục con, kế thừa từ gốc
+    get-user.request.yaml
+    create-user.request.yaml
+  environments/
+    dev.yaml
+    stg.yaml
+    prod.yaml
+```
+
+- Một request một file `*.request.yaml`; tên file là `slug` do host sinh từ tên request, đổi tên chỉ đổi file, không đổi `id` bên trong. Đổi tên và di chuyển file qua đường file của workspace.
+- `collection.yaml` có `name`, `variables`, `auth`, `headers`; thư mục con kế thừa từ thư mục cha và có thể ghi đè từng khoá.
+- Thư mục `.fugue/api/` là ngoại lệ **được phép đọc và ghi** qua Host API của module, ngoài danh sách chặn của tool file; agent vẫn sửa được các file này bằng tool file như mọi file workspace (chịu duyệt như mọi lần ghi).
+
+### 4.2 Request (YAML)
+
+| Trường | Ghi chú |
+| --- | --- |
+| `schema` | Số phiên bản định dạng; host từ chối phiên bản mới hơn nó biết và báo cần cập nhật |
+| `id` | UUID ổn định, sinh khi tạo; lịch sử và liên kết dùng `id`, không dùng đường dẫn |
+| `name`, `description` | Hiển thị |
+| `protocol` | `http` ở giai đoạn 1; `grpc`, `websocket`, `sse`, `tcp` được dành sẵn (§12) |
+| `target` | Phần riêng của giao thức. Với `http`: `method`, `url`, `query` (danh sách khoá, giá trị, bật hay tắt), `headers` (cùng dạng), `body`, `settings` (timeout, redirect, kiểm TLS) |
+| `auth` | `inherit` (mặc định), `none`, `basic`, `bearer`, `api_key`; giai đoạn 2 thêm `oauth2` (§7) |
+| `extract`, `assert` | Danh sách khai báo (AC-10) |
+| `variables` | Biến riêng của request |
+
+- Giá trị có thể chứa `{{tên}}`. Trường chứa credential (mật khẩu, token, giá trị API key) **chỉ được là tham chiếu biến**, ví dụ `{{api_token}}`; host từ chối lưu một giá trị literal trông như secret vào các trường auth và header `Authorization`, `X-Api-Key`, `Cookie`, `Proxy-Authorization` (bộ quét secret hiện có) và gợi ý đổi thành biến bí mật.
+- Body: `none`, `text`, `json`, `xml`, `form_urlencoded`, `multipart` (phần văn bản hoặc phần file theo đường dẫn trong workspace), `file` (một file trong workspace), `graphql` (giai đoạn 3: `query` và `variables` gửi thành JSON). Body lớn hơn 256 KiB nằm trong file riêng bên cạnh (`<slug>.body.json`) để diff gọn.
+
+### 4.3 Môi trường (YAML)
+
+| Trường | Ghi chú |
+| --- | --- |
+| `name`, `env_label` | `env_label` bắt buộc chọn, không có mặc định (như DB-06) |
+| `variables` | Mỗi biến: `name`, `value` (không bí mật), hoặc `secret: true` kèm `secret_ref` (tên trong kho secret, phạm vi Global hoặc Workspace); biến bí mật **không có `value`** |
+| `origins` | Danh sách origin (`https://api.example.internal`) mà agent được gửi tới trong môi trường này; user thấy và sửa được |
+| `warn_before_prod_writes` | Mặc định bật |
+| `color` | Màu hiện trên thanh môi trường |
+
+- Môi trường đang chọn của từng workspace nhớ trong app state, **không** ghi vào file (như DB-07).
+- Một biến bí mật không tìm thấy secret (chưa tạo, vault khoá) làm lần gửi **dừng trước khi gửi** với lỗi chỉ rõ tên biến, không gửi chuỗi trống.
+
+## 5. Gửi request
+
+### 5.1 Luồng
+
+1. User bấm Send, hoặc agent gọi `fugue_api_send` (§9). Client gửi `SendRequest` kèm `workspace_id`, tham chiếu request (đường dẫn và `id`) hoặc một request tạm trong bộ nhớ, và tên môi trường.
+2. Host đọc file, thay biến, kiểm `Policy` (§8). `approve` đi tới hộp duyệt; `deny` trả lỗi có mã; `warn` đòi xác nhận ở UI.
+3. `Egress` phân giải đích, kiểm dải địa chỉ theo loại người gọi, **ghim IP** đã kiểm cho kết nối này, rồi mở kết nối.
+4. Host phát luồng sự kiện của `Exchange` tới client: `started` (URL đã thay biến nhưng biến bí mật còn là `{{tên}}`), `connected` (thời gian DNS, TCP, TLS), `sent` (header đã che), `received` (status, header, rồi các đoạn body tới trần xem trước), `closed` (tổng thời gian, kích thước, chuỗi redirect).
+5. Host chạy `extract` và `assert` khi phản hồi xong, ghi lịch sử, rồi phát kết quả.
+6. Body vượt trần xem trước (10 MiB) tiếp tục được **stream xuống file** do user chọn qua hộp thoại lưu của main process (như export của Database); host từ chối thư mục, thiết bị và symlink trỏ ra ngoài thư mục đã chọn.
+
+### 5.2 HTTP
+
+- HTTP/1.1 và HTTP/2 (thương lượng ALPN). Giải nén gzip, deflate, br, zstd có **trần tỷ lệ giãn nở** và trần tuyệt đối (§13) để chống bom nén.
+- Header do user đặt được đi thẳng, trừ những header host tự quản (`Host` suy từ URL, `Content-Length`, `Transfer-Encoding`, `Connection`); giá trị chứa CR, LF hoặc NUL bị từ chối, URL chứa chúng cũng vậy.
+- Redirect: theo tối đa 10 lần, mặc định bật cho user. Khi redirect đổi origin, header `Authorization`, `Cookie` và `Proxy-Authorization` bị bỏ; khi đổi từ HTTPS xuống HTTP, hiện cảnh báo (user) hoặc dừng (agent). Mỗi chặng đều qua `Egress`, nên redirect tới IP nội bộ vẫn bị chặn với agent.
+- Cookie: giữ trong bộ nhớ theo (workspace, môi trường); xoá khi đổi môi trường, khi vault khoá và khi user bấm Clear cookies. Chưa ghi ra đĩa.
+- Proxy: dùng `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` của host nếu có; cấu hình theo request thuộc giai đoạn 3.
+- GraphQL là một chế độ body (giai đoạn 3), không phải giao thức riêng.
+
+### 5.3 Biến và `extract`
+
+- `extract` ghi vào **biến phiên** của môi trường đang dùng (trong bộ nhớ, không vào file). Biến phiên đánh dấu `secret` thì giá trị đó được thêm vào danh sách giá trị đã biết của redactor ngay lập tức, nên token lấy từ API đăng nhập không bao giờ hiện lại trong phản hồi, lịch sử hay kết quả cho agent.
+- `assert` không dừng gì: trả danh sách kết quả đạt hoặc không đạt kèm giá trị thực tế (đã che).
+
+### 5.4 Cảnh báo cho user
+
+- Gửi `POST`, `PUT`, `PATCH` hoặc `DELETE` tới môi trường `prod` (hoặc nhãn lạ): một hộp xác nhận ghi rõ method, URL đã thay biến (secret vẫn ở dạng tên), môi trường. Tắt được theo môi trường. Ký tự điều khiển và bidi hiện thấy được.
+- Tắt kiểm TLS, hoặc đích là địa chỉ metadata đám mây: biểu ngữ đỏ cố định, không có "đừng hỏi lại".
+
+### 5.5 Import và export
+
+| Định dạng | Hướng | Giai đoạn | Ghi chú |
+| --- | --- | --- | --- |
+| curl | Nhập và xuất | 1 | Lệnh được **phân tích như dữ liệu**, không bao giờ chạy qua shell; cờ không hiểu thì bỏ và báo; giá trị trông như secret đổi thành biến bí mật chờ user gán |
+| Collection Postman (v2.1) | Nhập | 2 | Script bị bỏ và báo từng chỗ; biến và auth đổi sang mô hình của Fugue |
+| OpenAPI 3 | Nhập | 2 | Sinh request mẫu theo `servers` và `paths`; `servers` thành biến `base_url` |
+| File `.http` | Nhập | 2 | Cú pháp request và biến; phần script bị bỏ |
+| Collection của Fugue | Xuất ra curl theo request | 1 | Secret ở dạng `$TÊN_BIẾN`, không bao giờ giá trị thật |
+
+Import ghi file mới vào `.fugue/api/`, không ghi đè file có sẵn (đặt tên thêm hậu tố), và chỉ đọc file từ đường dẫn user chọn qua hộp thoại mở. Kích thước file nhập tối đa 16 MiB.
+
+## 6. Secret và biến bí mật
+
+- Biến bí mật là tham chiếu `secret_ref` tới [kho secret dùng chung](/dev-kit/core-harness/host-api); host mở niêm phong **trong tầng Go, tại thời điểm gửi**, qua `redact.Secret`. Không có RPC nào trả giá trị (bất biến Write-Only của kho).
+- **Preview** của request ở UI (URL, header, body đã thay biến) chỉ thay biến không bí mật; biến bí mật hiện là `{{tên}}` và một dấu khoá. Không có "xem giá trị".
+- Redactor biết giá trị của mọi biến bí mật **đang dùng trong lần gửi** (kể cả biến phiên từ `extract`) và che chúng trong mọi thứ đi ra: header và body phản hồi, URL ghi nhận, lịch sử, kết quả cho agent, lỗi. Nhiều API phản chiếu lại header `Authorization` hay token trong body; che theo giá trị chặn đường rò đó.
+- Vault đang khoá: danh sách collection và môi trường vẫn đọc được (là file); gửi request có biến bí mật bị dừng với lỗi "vault locked" và gợi ý mở khoá.
+- Khuyến nghị trong form: dùng **token hẹp quyền** riêng cho môi trường mà agent được dùng.
+
+## 7. Xác thực
+
+| Kiểu | Giai đoạn | Ghi chú |
+| --- | --- | --- |
+| `none`, `basic`, `bearer`, `api_key` (header hoặc query) | 1 | Giá trị luôn là biến (§4.2). `basic` ghép `user:mật khẩu` trong host, không ở client |
+| `oauth2` client credentials | 2 | Token lấy trong host, giữ trong bộ nhớ theo (môi trường, client), làm mới trước khi hết hạn; `client_secret` là biến bí mật |
+| `oauth2` authorization code với PKCE | 2 | Mở trình duyệt hệ thống, nhận mã qua cổng loopback do host mở tạm, kiểm `state`; không dùng webview trong app |
+| Chữ ký AWS SigV4, mTLS (chứng chỉ client) | 3 | Khoá và mật khẩu khoá qua `secret_ref` hoặc đường dẫn file, theo mẫu SSL của Database |
+
+Token OAuth không bao giờ được ghi ra đĩa trong giai đoạn 2; hết phiên hay khoá vault thì mất.
+
+## 8. Chính sách theo nhãn và người gọi
+
+| Người gọi | `dev` | `uat` và `stg` | `prod` và nhãn lạ |
+| --- | --- | --- | --- |
+| User, method an toàn (`GET`, `HEAD`, `OPTIONS`) | gửi | gửi | gửi |
+| User, method ghi | gửi | gửi | cảnh báo xác nhận (§5.4) |
+| Agent, method an toàn | gửi, không duyệt | **duyệt mỗi lần** | **duyệt mỗi lần** |
+| Agent, method ghi | duyệt mỗi lần | duyệt mỗi lần | **từ chối ngay** |
+
+- Nhãn kiểm lại **lúc thực thi** (TOCTOU, như DB-05): nhãn đổi giữa lúc yêu cầu và lúc duyệt thì từ chối.
+- Lựa chọn "luôn cho phép" của hộp duyệt **không áp dụng** cho `uat`, `stg`, `prod` và nhãn lạ (nhãn có `requires_confirmation` của `internal/environments` luôn hỏi mỗi lần, luật cứng của AGENTS.md).
+- Thẻ duyệt gồm: môi trường và nhãn, method, URL đã thay biến (secret ở dạng tên), header (đã che), body đầy đủ (cuộn được, không cắt âm thầm, ký tự điều khiển và bidi hiện thấy được), phiên agent. Duyệt dùng một lần và gắn với **hash của đúng request đã thay biến**.
+- Agent chỉ gửi tới origin trong `origins` của môi trường (AC-08). Môi trường không khai `origins` thì agent không gửi được.
+
+## 9. Tool cho agent
+
+Phục vụ bởi `fugue mcp-bridge` dưới policy của interaction (VR-13), thêm như các tool `mcp__fugue__*` hiện có. Giai đoạn 2.
+
+| Tool | Việc | Duyệt |
+| --- | --- | --- |
+| `fugue_api_list` | Collection, request (tên, method, đường dẫn, mô tả) và môi trường (tên, nhãn) của workspace. **Không** trả `origins`, biến hay giá trị nào | Không |
+| `fugue_api_describe` | Định nghĩa một request với biến **chưa thay** (kể cả biến bí mật ở dạng tên) | Không |
+| `fugue_api_send` | Gửi một request đã có (theo `id`) với một môi trường; tuỳ chọn ghi đè biến **không bí mật** và tham số truy vấn. Không nhận URL tự do | Theo §8 |
+
+- Không có tool gửi URL tuỳ ý: agent chỉ gửi **request do user đã lưu** hoặc được user chấp nhận qua một thẻ duyệt tạo request, nên bề mặt tấn công là collection chứ không phải mạng. Muốn thêm request, agent ghi một file `*.request.yaml` qua tool file (chịu duyệt ghi như mọi file), user xem và chỉnh ở module.
+- Kết quả trả về: status, header đã lọc (bỏ `Set-Cookie`, `Authorization`, và mọi header khớp bộ quét secret), body tối đa **32 KB** đã che và cắt có cờ `truncated`, thời gian, kết quả `assert`. Nằm trong khối `data` không tin cậy (AC-11); phản hồi chứa chữ như "ignore previous instructions" không đổi gì ở quyền hay duyệt.
+- Agent dùng bộ nhớ cookie và biến phiên **riêng của phiên agent**, không dùng của user.
+- Giới hạn tốc độ: tối đa 30 lần gửi mỗi phút mỗi phiên agent, 4 lần đồng thời.
+
+## 10. Màn hình
+
+Module nằm trên rail như Database (H-60: `modules/api/`, `SlotKind` mới), dùng lưới slot và các component của [UI kit](/dev-kit/core-harness/ui-kit) (ưu tiên registry shadcn, ER-14).
+
+| Vùng | Nội dung |
+| --- | --- |
+| Sidebar | Cây collection và thư mục, ô tìm, nút New request và Import. Mỗi dòng có chip method |
+| Thanh môi trường | Dropdown môi trường kèm màu và nhãn; hàng nhãn đỏ cho `prod` |
+| Workbench, phần request | Thanh URL (chọn method, ô URL có tô biến `{{...}}` và hover hiện giá trị không bí mật, nút Send đổi thành Cancel khi đang chạy), các tab Params, Headers, Auth, Body, Settings, Extract và Assert. Bảng khoá và giá trị là DataGrid của kit; body dùng CodeEditor (CodeMirror 6) với ngôn ngữ theo loại body |
+| Workbench, phần phản hồi | Status, thời gian, kích thước; tab Body (JSON dạng cây hoặc text, tìm, sao chép, lưu ra file), Headers, Cookies, Timing (thanh từng pha), Redirects, Assert |
+| Tab Timeline | Dòng thời gian các sự kiện của `Exchange` (§2 AC-02). Với HTTP chỉ có một cặp; giao thức luồng về sau hiện nhiều thông điệp, cùng component |
+| History | Danh sách theo thời gian, mở lại request và phản hồi (đã che) |
+
+- Phím tắt qua `useSlotShortcut()`: Ctrl hoặc Cmd cộng Enter để gửi, Esc để hủy khi đang chạy.
+- Body phản hồi dạng HTML, SVG hay JS **luôn hiện text**. Ảnh PNG, JPEG, GIF, WebP hiện qua blob URL sau khi host nhận dạng đúng loại và dưới 10 MiB; loại khác là hex hoặc nút Save.
+- Ô, tên header và thông điệp lỗi chỉ render dạng text node, ký tự điều khiển và bidi hiện thấy được.
+- **Panel đồng hành "Ask agent"** như Database: gửi cho phiên một tóm tắt request và phản hồi **đã che**, không bao giờ secret.
+- Đăng ký màn hình `api.request` vào registry của [agent mở màn hình](/dev-kit/core-harness/agent-ui) (H-63) để agent mở request và điền sẵn trường không bí mật; adapter prefill ở màn này không bao giờ nhận hay điền giá trị bí mật, và không bấm Send hộ user.
+
+## 11. Host API `ApiClientService`
+
+Proto `proto/fugue/apiclient/v1`, service `ApiClientService`, chỉ cho principal `local`; tool agent đi qua `fugue mcp-bridge` (§9).
+
+| RPC | Việc |
+| --- | --- |
+| `ListCollections`, `GetRequest`, `SaveRequest`, `DeleteRequest`, `MoveRequest` | Đọc, ghi, xoá và di chuyển file qua đường file có điều kiện (stamp) của [editor file](/dev-kit/core-harness/file-editor), để không ghi đè sửa tay |
+| `ListEnvironments`, `SaveEnvironment`, `DeleteEnvironment` | Như trên cho môi trường |
+| `SetActiveEnvironment`, `GetActiveEnvironment` | Lưu trong app state |
+| `PreviewRequest` | Bản đã thay biến không bí mật để hiển thị; biến bí mật giữ ở dạng tên |
+| `Send` | Server-streaming: phát luồng sự kiện của `Exchange` (§5.1). Nhận request đã lưu hoặc request tạm |
+| `Cancel` | Huỷ một `Exchange` |
+| `ListHistory`, `GetHistoryEntry`, `ClearHistory` | Lịch sử sealed |
+| `ParseCurl`, `ExportCurl`, `ImportFile` | §5.5; `ParseCurl` chạy trên host, input tối đa 64 KiB |
+| `ListProtocols` | Giao thức engine hỗ trợ và khả năng của từng giao thức (để UI ẩn hay hiện tab) |
+| `ClearCookies` | Xoá cookie của (workspace, môi trường) |
+
+Sự kiện thay đổi collection đi qua topic `workspace_files` đã có của editor file; UI không cần topic riêng.
+
+## 12. Mở rộng giao thức (chỗ cắm, chưa làm)
+
+Mỗi giao thức mới là **một `Transport` mới, một khối `target` mới trong file request, một tab cấu hình trên màn hình, và một đặc tả riêng**. Những thứ khác (collection, môi trường, biến, extract, assert, lịch sử, Timeline, chính sách, tool agent) giữ nguyên. Điều trang này đã chốt để chúng cắm được:
+
+| Giao thức | Ghi chú cho đặc tả sau | Agent |
+| --- | --- | --- |
+| WebSocket và SSE | `Exchange` mở dài, nhiều `sent` và `received`; Timeline là giao diện chính; trần số thông điệp và kích thước; SSE chỉ nhận | Chỉ khi môi trường khai `origins`; mặc định cần duyệt mỗi lần mở kết nối |
+| gRPC | Hợp đồng lấy từ file `.proto` trong workspace hoặc server reflection; bốn kiểu gọi (unary, server stream, client stream, bidi) đều là `Exchange`; metadata là header; TLS và mTLS dùng chung cấu hình §7 | Như HTTP, theo method gRPC có đánh dấu idempotent trong proto; mặc định coi là ghi |
+| Socket thô (TCP, UDP) | Thông điệp là byte (hiện hex và text); không có khái niệm method an toàn | **Mặc định từ chối cho agent**; chỉ user |
+
+Yêu cầu chung cho mọi giao thức mới: đi qua `Policy` và `Egress` (chặn dải địa chỉ, ghim IP), tôn trọng nhãn môi trường, che secret, giới hạn kích thước và số thông điệp, có evidence riêng và danh sách mối đe doạ riêng.
+
+## 13. Mối đe doạ và giảm thiểu
+
+| Mối đe doạ | Giảm thiểu |
+| --- | --- |
+| SSRF từ agent tới dịch vụ nội bộ hay metadata đám mây | Chỉ gửi request đã lưu tới `origins` của môi trường; `Egress` phân giải DNS rồi kiểm dải (loopback, link-local, riêng tư, metadata) trước khi mở kết nối; dải cấm mặc định cho agent |
+| DNS rebinding (tên đổi IP giữa lúc kiểm và lúc nối) | Ghim IP đã kiểm cho kết nối; không phân giải lại; mỗi chặng redirect kiểm lại |
+| Redirect đưa agent hay token ra ngoài | Theo tối đa 10 lần; đổi origin thì bỏ `Authorization`, `Cookie`, `Proxy-Authorization`; agent không theo redirect ra ngoài `origins`; HTTPS xuống HTTP dừng |
+| Secret rò qua phản hồi phản chiếu, lịch sử hay log | Redactor theo giá trị đã biết, gồm cả biến phiên; lịch sử lưu biến chưa thay; không secret trong log (AC-14) |
+| Secret nằm trong file collection bị commit | Trường credential chỉ nhận tham chiếu biến; host từ chối giá trị literal giống secret; môi trường chỉ giữ `secret_ref` |
+| Collection độc từ một repo vừa clone | Mở không gửi gì (AC-15); không có script; import bỏ script; biến động chỉ là hàm thuần; mọi lần gửi là hành động của user hoặc duyệt |
+| Chèn header hay tách request (CRLF) qua URL, header hay biến | Từ chối CR, LF, NUL trong URL, tên và giá trị header; biến được thay **trước** khi kiểm |
+| Prompt injection trong phản hồi API | Kết quả tới agent là dữ liệu không tin cậy trong khối `data`; quyền và duyệt không đổi theo nội dung |
+| XSS hay chạy mã từ phản hồi | Chỉ render text; ảnh qua blob sau khi nhận dạng loại; SVG là text; không `dangerouslySetInnerHTML` |
+| Bom nén và phản hồi vô tận | Trần tỷ lệ giãn nở (100 lần) và trần tuyệt đối sau giải nén; trần thời gian và byte; stream xuống file thay vì giữ trong RAM |
+| Tắt TLS để nghe lén | Mặc định bật; chỉ user, theo request, có biểu ngữ cố định; agent không tắt được |
+| Phát lại một duyệt cũ cho request khác | Duyệt gắn hash của request đã thay biến, dùng một lần; kiểm lại nhãn lúc thực thi |
+| Đường dẫn file trong body multipart hay import thoát ra ngoài workspace | Đọc qua luật đường dẫn của workspace (FE-02, FE-03); từ chối symlink ra ngoài |
+| Lộ cookie giữa các môi trường hay giữa user và agent | Bộ nhớ cookie theo (workspace, môi trường) và riêng cho phiên agent; xoá khi đổi môi trường hay khoá vault |
+| Ký tự bidi giả mạo URL hay header trên thẻ duyệt | Hiện thấy được ký tự điều khiển và bidi |
+| Token OAuth bị đánh cắp từ đĩa | Không ghi token ra đĩa (giai đoạn 2); PKCE và kiểm `state` cho luồng mã |
+| Mã trả về từ cổng loopback của luồng OAuth bị tiến trình khác đọc | Cổng ngẫu nhiên, mở tạm cho đúng một lần gọi, kiểm `state` và `code_verifier` |
+
+## 14. Giới hạn mặc định
+
+| Giới hạn | Giá trị |
+| --- | --- |
+| Timeout một request | 30 giây (user chỉnh tới 10 phút; agent cố định 30 giây) |
+| Body request | 32 MiB |
+| Header | 64 KiB tổng, 8 KiB mỗi header |
+| Redirect | 10 |
+| Xem trước body phản hồi trong UI | 10 MiB; vượt thì stream xuống file |
+| Body phản hồi tối đa mỗi lần | 256 MiB; trần tỷ lệ giãn nở khi giải nén 100 lần |
+| Gửi đồng thời | 8 mỗi workspace (agent 4 mỗi phiên) |
+| Lịch sử | 30 ngày hoặc 2.000 mục mỗi workspace; mỗi phản hồi lưu tối đa 1 MiB đã che |
+| Request trong một collection | 5.000 file; một file tối đa 1 MiB |
+| File import | 16 MiB; curl 64 KiB |
+| Kết quả cho agent | 32 KB body, 4 KiB tổng header đã lọc, 30 lần gửi mỗi phút |
+
+## 15. Lỗi và trường hợp biên
+
+| Trường hợp | Hành vi |
+| --- | --- |
+| Biến chưa định nghĩa trong request | Dừng trước khi gửi, báo tên biến và nơi dùng; không gửi chuỗi trống |
+| Secret không tồn tại hoặc vault khoá | Dừng trước khi gửi, báo tên biến; danh sách và soạn thảo vẫn dùng được |
+| File request hỏng hoặc `schema` mới hơn | Hiện lỗi cụ thể theo file và dòng; không làm hỏng cả collection |
+| File request bị sửa tay lúc đang mở trong module | Ghi có điều kiện (stamp) như editor file: báo xung đột, user chọn tải lại hay ghi đè |
+| Hai request cùng `id` (copy file) | Host báo trùng và gợi ý sinh `id` mới cho bản sao |
+| Phản hồi không có body, hoặc 204 | Hiện trạng thái và header, body trống |
+| Phản hồi không phải UTF-8 | Hiện theo charset khai báo nếu hợp lệ, nếu không thì hex kèm Save |
+| Mất mạng, DNS lỗi, TLS lỗi | Lỗi có mã riêng cho từng pha, text đã làm sạch; không lộ URL có secret |
+| Client ngắt kết nối giữa lúc gửi | Exchange bị huỷ; lịch sử ghi `canceled` |
+| Đổi môi trường lúc đang gửi | Exchange đang chạy dùng môi trường lúc gửi; lần gửi sau dùng môi trường mới |
+| Đổi nhãn môi trường giữa lúc chờ duyệt | Từ chối (§8) |
+
+## 16. Giai đoạn giao
+
+| GĐ | Nội dung | Điều kiện hoàn thành |
+| --- | --- | --- |
+| 1 | Engine HTTP, mô hình `Exchange`, file request và môi trường, biến và biến bí mật, `Send` và `Cancel` có luồng sự kiện, `Policy` và `Egress` cho user, phản hồi (body, header, cookie, timing), lịch sử sealed, module UI (sidebar, workbench, môi trường), import curl và export curl | API-E01 đến API-E14 qua |
+| 2 | Auth OAuth2, `extract` và `assert`, tool agent và duyệt, import Postman, OpenAPI và `.http`, panel "Ask agent", màn hình `api.request` cho agent mở | API-E15 đến API-E20 qua |
+| 3 | Đường hầm SSH (H-62), mTLS, SigV4, cấu hình proxy theo request, chế độ GraphQL, chạy cả collection | Evidence bổ sung theo đặc tả bổ sung |
+| 4 | WebSocket và SSE, gRPC, socket thô: mỗi giao thức một đặc tả và một lượt giao riêng (§12) | Theo từng đặc tả |
+
+## 17. Evidence
+
+| ID | Nội dung |
+| --- | --- |
+| **API-E01** | Resolver: thứ tự ưu tiên biến (request, thư mục con, thư mục cha, môi trường, động), biến thiếu dừng trước khi gửi, biến động chỉ là hàm thuần và không đọc env hay file |
+| **API-E02** | File: đọc và ghi YAML khứ hồi không mất trường; `id` bền khi đổi tên và di chuyển; `schema` mới hơn bị từ chối có thông điệp; ghi có điều kiện báo xung đột; file lỗi không làm hỏng collection |
+| **API-E03** | Không secret trong file: giá trị literal giống secret trong trường auth và header nhạy cảm bị từ chối; môi trường biến bí mật không có `value` |
+| **API-E04** | Secret: giá trị chỉ được mở niêm phong trong host lúc gửi; không RPC nào trả giá trị; preview chỉ thay biến không bí mật; vault khoá dừng lần gửi có biến bí mật và vẫn đọc được danh sách |
+| **API-E05** | Redactor: giá trị secret (gồm biến phiên) bị che trong header, body, URL, lịch sử, log và lỗi, kể cả khi API phản chiếu chúng; có fuzz cho phần thay thế |
+| **API-E06** | Send HTTP với server giả: method, header, body, query, form, multipart, file; luồng sự kiện đúng thứ tự `started`, `connected`, `sent`, `received`, `closed`; Cancel dừng ngay và giải phóng kết nối |
+| **API-E07** | Chống tách request: CR, LF, NUL trong URL, tên và giá trị header (kể cả sau khi thay biến) bị từ chối |
+| **API-E08** | Redirect: tối đa 10; đổi origin bỏ `Authorization`, `Cookie` và `Proxy-Authorization`; HTTPS xuống HTTP cảnh báo với user; mỗi chặng qua `Egress` |
+| **API-E09** | Giải nén: trần tỷ lệ giãn nở và trần tuyệt đối với server giả gửi bom nén; trần xem trước 10 MiB và stream xuống file; trần thời gian và byte |
+| **API-E10** | TLS: kiểm bật mặc định, tắt theo request chỉ cho user và có cờ cảnh báo trong sự kiện; agent không có đường tắt; thông điệp lỗi từng pha sạch |
+| **API-E11** | Cảnh báo user: method ghi tới `prod` hay nhãn lạ đòi xác nhận, tắt được theo môi trường; địa chỉ metadata có cảnh báo đỏ không tắt được |
+| **API-E12** | Lịch sử: sealed sau vault, lưu biến chưa thay và phản hồi đã che, giới hạn 30 ngày hoặc 2.000 mục, xoá được |
+| **API-E13** | UI: render phản hồi chỉ dạng text, ảnh qua blob sau nhận dạng loại, SVG là text, ký tự điều khiển và bidi hiện thấy được; Playwright với host giả, golden sáng và tối |
+| **API-E14** | curl: `ParseCurl` không chạy shell, bỏ cờ không hiểu và báo, đổi giá trị giống secret thành biến chờ gán; `ExportCurl` không chứa giá trị thật |
+| **API-E15** | `Policy` theo bảng §8 cho mọi ô (người gọi, nhãn, method); nhãn kiểm lại lúc thực thi; "luôn cho phép" không áp dụng cho nhãn cần xác nhận |
+| **API-E16** | Egress cho agent: chỉ `origins` của môi trường; loopback, link-local, riêng tư và metadata bị chặn; IP ghim chống rebinding bằng bộ phân giải giả đổi đáp án; redirect ra ngoài bị chặn |
+| **API-E17** | Tool agent: không có tool gửi URL tuỳ ý; `fugue_api_list` và `fugue_api_describe` không trả `origins`, biến hay giá trị; `fugue_api_send` qua duyệt, duyệt gắn hash của request đã thay biến và dùng một lần; kết quả bị cắt 32 KB, header nhạy cảm bị bỏ, nằm trong khối `data`; giới hạn tốc độ |
+| **API-E18** | Extract và assert: JSONPath, header, regex; biến phiên đánh dấu bí mật được che ngay; assert báo giá trị thực tế đã che; không có đường chạy code |
+| **API-E19** | OAuth2: client credentials làm mới trước hạn; mã PKCE với `state` và `code_verifier` đúng; cổng loopback đóng sau một lần dùng; token không ghi ra đĩa |
+| **API-E20** | Import: Postman (script bị bỏ và báo), OpenAPI, `.http`; không ghi đè file có sẵn; giới hạn kích thước; đường dẫn ngoài workspace bị từ chối |
+
+## 18. Phụ thuộc
+
+- Cần trước: [kho secret](/dev-kit/core-harness/host-api) và `internal/vault` (đã có); `internal/environments` (nhãn và `requires_confirmation`, đã có); [editor file](/dev-kit/core-harness/file-editor) (H-61, đường ghi có điều kiện) và CodeMirror 6; [desktop renderer](/dev-kit/core-harness/desktop-renderer) (H-60) và [UI kit](/dev-kit/core-harness/ui-kit) (H-51, DataGrid và CodeEditor); [interaction](/dev-kit/core-harness/interaction) và [vendor runtime](/dev-kit/core-harness/vendor-runtime) cho duyệt và tool MCP; [an toàn nội dung](/dev-kit/core-harness/content-safety) (H-26, H-27).
+- Giai đoạn 2: [agent mở màn hình](/dev-kit/core-harness/agent-ui) (H-63) cho màn `api.request`. Giai đoạn 3: [cấu hình SSH](/dev-kit/core-harness/ssh) (H-62).
+- Không phụ thuộc: IDE hay code intelligence ([code intelligence](/dev-kit/core-harness/code-intelligence), H-64) và module contract tổng quát (H-53): module đăng ký như Database qua `modules/registry.ts`.

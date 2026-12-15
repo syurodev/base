@@ -21,6 +21,7 @@
     "task-hub",
     "ssh",
     "database",
+    "api-client",
     "agent-ui",
     "context-engine",
     "workspace-memory",
