@@ -1,11 +1,11 @@
 ---
 title: Module API client
-description: "H-58 — module API client cho user và agent trên một engine phía host: REST trước, mô hình trao đổi nhiều thông điệp để gRPC, WebSocket và socket cắm vào sau; collection là file trong workspace; môi trường lấy biến từ kho secret; agent gửi qua duyệt; chống SSRF, rò secret và phản hồi độc; danh sách mối đe doạ."
+description: "H-58 — module API client cho user và agent (tool MCP tạo, sửa, nhập và xuất Postman, gửi) trên một engine phía host: REST trước, mô hình trao đổi nhiều thông điệp để gRPC, WebSocket và socket cắm vào sau; collection là file trong workspace; môi trường lấy biến từ kho secret; agent gửi qua duyệt; chống SSRF, rò secret và phản hồi độc; danh sách mối đe doạ."
 ---
 
 # Module API client
 
-Trạng thái: **v0.1 (2026-12-15), PM duyệt 2026-12-15 theo uỷ quyền của chủ dự án; chủ dự án chọn làm module này trước IDE.** Mảng H-58 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map). Dùng [kho secret](/dev-kit/core-harness/host-api) (§5.5 của Host API) cho biến bí mật, [editor file](/dev-kit/core-harness/file-editor) (H-61) cho file collection, [interaction](/dev-kit/core-harness/interaction) cho duyệt của agent và nhãn môi trường, [an toàn nội dung](/dev-kit/core-harness/content-safety) cho dữ liệu trả về, và [cấu hình SSH](/dev-kit/core-harness/ssh) (H-62) cho API chỉ tới được qua bastion (giai đoạn 3). Cùng khuôn với [module Database](/dev-kit/core-harness/database) (H-59).
+Trạng thái: **v0.2 (2026-12-15: agent tạo và sửa được mọi thứ qua MCP, nhập và xuất Postman ở giai đoạn 1, ghim quyền gửi AC-19), PM duyệt 2026-12-15 theo uỷ quyền của chủ dự án; chủ dự án chọn làm module này trước IDE.** Mảng H-58 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map). Dùng [kho secret](/dev-kit/core-harness/host-api) (§5.5 của Host API) cho biến bí mật, [editor file](/dev-kit/core-harness/file-editor) (H-61) cho file collection, [interaction](/dev-kit/core-harness/interaction) cho duyệt của agent và nhãn môi trường, [an toàn nội dung](/dev-kit/core-harness/content-safety) cho dữ liệu trả về, và [cấu hình SSH](/dev-kit/core-harness/ssh) (H-62) cho API chỉ tới được qua bastion (giai đoạn 3). Cùng khuôn với [module Database](/dev-kit/core-harness/database) (H-59).
 
 ## 1. Mục đích và phạm vi
 
@@ -19,8 +19,8 @@ User soạn, gửi và xem phản hồi của request HTTP tới API của mình
 | Phản hồi: trạng thái, header, body, thời gian từng pha, cookie, chuỗi redirect | Hiển thị HTML phản hồi như trang web sống |
 | Lịch sử mã hoá sau vault | Trình khám phá schema GraphQL (GraphQL gửi như HTTP, xem §5.2) |
 | Trích giá trị từ phản hồi vào biến và kiểm tra khai báo (không code) | Nhập tự động từ mọi công cụ khác ngoài các định dạng ở §5.5 |
-| Tool cho agent: liệt kê, mô tả, gửi (qua duyệt) | Cho agent sửa collection ngoài đường ghi file có sẵn |
-| Import curl, collection Postman, OpenAPI, file `.http`; export curl | gRPC, WebSocket, SSE, socket thô: chỉ **mô hình và chỗ cắm** ở trang này, mỗi giao thức có đặc tả riêng khi tới lượt (§12) |
+| Tool MCP cho agent: liệt kê, mô tả, **tạo và sửa** request, thư mục và môi trường, nhập và xuất Postman, gửi (qua duyệt) | Cho agent đọc giá trị secret, hay tự nới quyền gửi của chính nó |
+| Import curl, collection Postman, OpenAPI, file `.http`; export curl và **export Postman v2.1** | gRPC, WebSocket, SSE, socket thô: chỉ **mô hình và chỗ cắm** ở trang này, mỗi giao thức có đặc tả riêng khi tới lượt (§12) |
 
 ## 2. Quyết định
 
@@ -42,6 +42,10 @@ User soạn, gửi và xem phản hồi của request HTTP tới API của mình
 | AC-14 | Mọi secret, URL đã thay biến, header xác thực và body không vào log, lỗi, proto response ngoài phần user chủ động yêu cầu xem, hay crash report; text lỗi của thư viện mạng được làm sạch |
 | AC-15 | **Mở collection không bao giờ tự gửi gì.** Một repo vừa clone có thể mang request độc; gửi chỉ xảy ra khi user bấm Send hoặc agent gọi tool qua duyệt |
 | AC-16 | **Biến động giới hạn ở hàm thuần:** `{{$uuid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`, `{{$randomInt}}`. Không có biến đọc env của process host, file hay lệnh |
+| AC-17 | **Agent làm được mọi thứ user làm với collection, qua tool MCP của Fugue:** tạo và sửa request, thư mục, môi trường, biến không bí mật, nhập và xuất Postman, gửi. Những việc làm **rộng quyền gửi** của agent (§9.2) chỉ có hiệu lực sau khi user duyệt |
+| AC-18 | **Postman là định dạng nhập và xuất hạng nhất** (collection v2.1 và file môi trường). Xuất không bao giờ chứa giá trị secret; nhập không bao giờ chạy script và không bao giờ tự thêm `origins` |
+| AC-19 | **Ghim quyền gửi của agent.** Host giữ trong app state, theo từng môi trường, một dấu vân tay (hash) của `env_label` và `origins` **đã được user duyệt** (lúc user lưu ở UI hoặc duyệt một thẻ thay đổi của agent). Lần gửi của agent chỉ được phép khi dấu vân tay của file môi trường hiện tại khớp. File bị sửa bằng cách nào khác (tool file, `git pull`, sửa tay) làm lệch dấu vân tay thì agent bị từ chối tới khi user xem và duyệt trong module. Lần gửi của user không bị ảnh hưởng |
+| AC-20 | Agent không tạo hay sửa được giá trị secret. Agent chỉ **tham chiếu tên** secret đã có trong kho (danh sách tên, không giá trị); tạo secret mới và gán giá trị luôn là việc của user ở màn Kho secret |
 
 ## 3. Engine `internal/apiclient`
 
@@ -77,7 +81,7 @@ User soạn, gửi và xem phản hồi của request HTTP tới API của mình
 
 - Một request một file `*.request.yaml`; tên file là `slug` do host sinh từ tên request, đổi tên chỉ đổi file, không đổi `id` bên trong. Đổi tên và di chuyển file qua đường file của workspace.
 - `collection.yaml` có `name`, `variables`, `auth`, `headers`; thư mục con kế thừa từ thư mục cha và có thể ghi đè từng khoá.
-- Thư mục `.fugue/api/` là ngoại lệ **được phép đọc và ghi** qua Host API của module, ngoài danh sách chặn của tool file; agent vẫn sửa được các file này bằng tool file như mọi file workspace (chịu duyệt như mọi lần ghi).
+- Thư mục `.fugue/api/` là ngoại lệ **được phép đọc và ghi** qua Host API của module, ngoài danh sách chặn của tool file; agent nên dùng tool `fugue_api_*` (§9.2); nếu agent sửa các file này bằng tool file thì quyền gửi của agent vẫn do dấu vân tay của AC-19 giữ.
 
 ### 4.2 Request (YAML)
 
@@ -143,7 +147,10 @@ User soạn, gửi và xem phản hồi của request HTTP tới API của mình
 | Định dạng | Hướng | Giai đoạn | Ghi chú |
 | --- | --- | --- | --- |
 | curl | Nhập và xuất | 1 | Lệnh được **phân tích như dữ liệu**, không bao giờ chạy qua shell; cờ không hiểu thì bỏ và báo; giá trị trông như secret đổi thành biến bí mật chờ user gán |
-| Collection Postman (v2.1) | Nhập | 2 | Script bị bỏ và báo từng chỗ; biến và auth đổi sang mô hình của Fugue |
+| Collection Postman (v2.1) | Nhập | 1 | Script (`pre-request`, `test`) bị bỏ và báo từng chỗ; biến collection, thư mục và môi trường đổi sang biến của Fugue; auth đổi sang mô hình của Fugue; giá trị auth hay header nhạy cảm viết thẳng trong file Postman đổi thành **biến bí mật chờ user gán**, không bao giờ ghi vào file Fugue; `{{biến}}` giữ nguyên cú pháp; request thuộc loại chưa hỗ trợ (gRPC, WebSocket của Postman) được bỏ qua và báo; thư mục lồng nhau giữ nguyên cấu trúc; **`origins` của môi trường nhập vào để trống** cho tới khi user duyệt (AC-18) |
+| File môi trường Postman | Nhập | 1 | Mỗi file thành một môi trường, **nhãn môi trường bắt buộc chọn** (không đoán từ tên); biến loại `secret` hoặc giá trị trông như secret thành biến bí mật chờ gán |
+| Collection Postman (v2.1) | **Xuất** | 1 | Cả collection hoặc một thư mục; biến thường xuất dạng `{{tên}}` với giá trị hiện tại; **biến bí mật xuất không có giá trị** (để trống, đánh dấu `secret`); `extract` và `assert` xuất thành script Postman tương đương nếu có thể, nếu không thì bỏ và ghi chú ở `description`; ghi ra file do user chọn qua hộp thoại lưu (UI) hoặc ra đường dẫn trong workspace qua tool agent và duyệt ghi file (§9) |
+| File môi trường Postman | **Xuất** | 1 | Biến thường có giá trị, biến bí mật để trống |
 | OpenAPI 3 | Nhập | 2 | Sinh request mẫu theo `servers` và `paths`; `servers` thành biến `base_url` |
 | File `.http` | Nhập | 2 | Cú pháp request và biến; phần script bị bỏ |
 | Collection của Fugue | Xuất ra curl theo request | 1 | Secret ở dạng `$TÊN_BIẾN`, không bao giờ giá trị thật |
@@ -185,18 +192,39 @@ Token OAuth không bao giờ được ghi ra đĩa trong giai đoạn 2; hết p
 
 ## 9. Tool cho agent
 
-Phục vụ bởi `fugue mcp-bridge` dưới policy của interaction (VR-13), thêm như các tool `mcp__fugue__*` hiện có. Giai đoạn 2.
+Phục vụ bởi `fugue mcp-bridge` dưới policy của interaction (VR-13), thêm như các tool `mcp__fugue__*` hiện có; mọi tool dưới đây là lớp mỏng trên **cùng** `ApiClientService` của UI, không có đường riêng (AC-01). Mục tiêu (AC-17): agent dựng cả một collection từ tài liệu API hay từ code, nhập một file Postman user đưa, chạy thử và xuất lại, **mà không cần user gõ**; user vẫn giữ quyền với bất cứ thứ gì làm agent gửi được tới nơi mới. Giai đoạn 2.
+
+### 9.1 Đọc và gửi
 
 | Tool | Việc | Duyệt |
 | --- | --- | --- |
-| `fugue_api_list` | Collection, request (tên, method, đường dẫn, mô tả) và môi trường (tên, nhãn) của workspace. **Không** trả `origins`, biến hay giá trị nào | Không |
-| `fugue_api_describe` | Định nghĩa một request với biến **chưa thay** (kể cả biến bí mật ở dạng tên) | Không |
+| `fugue_api_list` | Collection, thư mục, request (tên, method, đường dẫn, mô tả) và môi trường (tên, nhãn) của workspace. **Không** trả `origins`, biến hay giá trị nào | Không |
+| `fugue_api_describe` | Định nghĩa một request, thư mục hay môi trường với biến **chưa thay** (biến bí mật ở dạng tên; `origins` có trong môi trường để agent biết đích hợp lệ) | Không |
+| `fugue_api_secrets` | **Tên** và phạm vi của secret trong kho (không giá trị, không mô tả dài) để agent tham chiếu, theo AC-20 | Không |
 | `fugue_api_send` | Gửi một request đã có (theo `id`) với một môi trường; tuỳ chọn ghi đè biến **không bí mật** và tham số truy vấn. Không nhận URL tự do | Theo §8 |
 
-- Không có tool gửi URL tuỳ ý: agent chỉ gửi **request do user đã lưu** hoặc được user chấp nhận qua một thẻ duyệt tạo request, nên bề mặt tấn công là collection chứ không phải mạng. Muốn thêm request, agent ghi một file `*.request.yaml` qua tool file (chịu duyệt ghi như mọi file), user xem và chỉnh ở module.
-- Kết quả trả về: status, header đã lọc (bỏ `Set-Cookie`, `Authorization`, và mọi header khớp bộ quét secret), body tối đa **32 KB** đã che và cắt có cờ `truncated`, thời gian, kết quả `assert`. Nằm trong khối `data` không tin cậy (AC-11); phản hồi chứa chữ như "ignore previous instructions" không đổi gì ở quyền hay duyệt.
+### 9.2 Tạo và sửa
+
+| Tool | Việc | Duyệt |
+| --- | --- | --- |
+| `fugue_api_save_request` | Tạo hoặc sửa một request (đủ trường của §4.2), kể cả đặt vào thư mục. Trường credential chỉ nhận tham chiếu biến (§4.2); URL là literal hay chứa biến | Không (ghi file thường trong `.fugue/api/`); việc gửi vẫn theo §8 |
+| `fugue_api_save_folder` | Tạo, đổi tên, di chuyển thư mục; đặt `variables`, `headers`, `auth` kế thừa | Không |
+| `fugue_api_save_environment` | Tạo hoặc sửa môi trường. Sửa **biến không bí mật**, màu và tên: không duyệt. Đổi **`origins`**, **`env_label`** hay `warn_before_prod_writes`: **thẻ duyệt** hiện diff (trước và sau, ký tự bidi hiện thấy được), vì đây là những thứ quyết định agent gửi được tới đâu và nhẹ hay nặng tay (AC-19). Biến bí mật chỉ giữ `secret_ref` là tên có sẵn (AC-20) | Theo chữ bên |
+| `fugue_api_delete` | Xoá một request, thư mục hay môi trường (vào thùng rác của workspace nếu có, nếu không là xoá file thường) | Thẻ duyệt, vì không hoàn tác được từ phía module |
+| `fugue_api_import` | Nhập từ một file **trong workspace** theo đường dẫn (Postman collection hay môi trường, OpenAPI, `.http`, lệnh curl dạng text): quy tắc §5.5. Kết quả là báo cáo: số request tạo, cái bị bỏ (script), biến bí mật chờ gán, `origins` còn trống. Không ghi đè file có sẵn. File ngoài workspace bị từ chối (user dùng Import ở UI cho file ở nơi khác) | Không (ghi file thường trong `.fugue/api/`; việc nới `origins` vẫn do AC-19 giữ) |
+| `fugue_api_export` | Xuất ra **một file trong workspace**: Postman collection hay môi trường, hay curl. Secret không bao giờ có giá trị trong file | Thẻ duyệt ghi file, như mọi lần agent ghi file ngoài `.fugue/api/` |
+
+- Mọi tool tạo và sửa đi qua **cùng bộ kiểm** của UI: lược đồ file, trường credential chỉ nhận tham chiếu biến, giới hạn §14, ghi có điều kiện (stamp) để không đè sửa tay của user (§15).
+- **Agent không thể tự mở rộng đích gửi.** Dù agent tạo được môi trường mới hay thêm origin, mọi thay đổi `origins` đều qua thẻ duyệt, và AC-19 chặn cả khi file bị sửa theo đường khác: file lệch dấu vân tay thì `fugue_api_send` từ chối cho tới khi user xem và duyệt trong module. Nhập một collection Postman lạ không thêm `origins` (AC-18) nên không tạo ra quyền gửi mới.
+- **Sửa request đã gửi qua duyệt:** thẻ duyệt của lần gửi gắn với hash của request đã thay biến (§8), nên một request bị sửa sau đó luôn xin duyệt lại; không có "duyệt một lần cho request này mãi mãi".
+- Muốn dựng request từ tài liệu API, agent gọi `fugue_api_save_request` nhiều lần rồi `fugue_api_send`; mỗi lần gửi tuân theo bảng §8, nên request trỏ ra ngoài `origins` chỉ nhận được lỗi `origin_not_allowed` kèm gợi ý cho user thêm origin.
+
+### 9.3 Kết quả và giới hạn
+
+- Kết quả của `fugue_api_send`: status, header đã lọc (bỏ `Set-Cookie`, `Authorization`, và mọi header khớp bộ quét secret), body tối đa **32 KB** đã che và cắt có cờ `truncated`, thời gian, kết quả `assert`. Nằm trong khối `data` không tin cậy (AC-11); phản hồi chứa chữ như "ignore previous instructions" không đổi gì ở quyền hay duyệt.
+- Mô tả request, tên thư mục và nội dung nhập từ file Postman **cũng là dữ liệu không tin cậy** khi tới agent qua `fugue_api_list` và `fugue_api_describe` (một collection tải về có thể mang prompt injection trong `description`): khối `data`, không diễn giải.
 - Agent dùng bộ nhớ cookie và biến phiên **riêng của phiên agent**, không dùng của user.
-- Giới hạn tốc độ: tối đa 30 lần gửi mỗi phút mỗi phiên agent, 4 lần đồng thời.
+- Giới hạn tốc độ: tối đa 30 lần gửi mỗi phút mỗi phiên agent, 4 lần đồng thời; tối đa 200 lần tạo hay sửa mỗi phút mỗi phiên.
 
 ## 10. Màn hình
 
@@ -230,7 +258,9 @@ Proto `proto/fugue/apiclient/v1`, service `ApiClientService`, chỉ cho principa
 | `Send` | Server-streaming: phát luồng sự kiện của `Exchange` (§5.1). Nhận request đã lưu hoặc request tạm |
 | `Cancel` | Huỷ một `Exchange` |
 | `ListHistory`, `GetHistoryEntry`, `ClearHistory` | Lịch sử sealed |
-| `ParseCurl`, `ExportCurl`, `ImportFile` | §5.5; `ParseCurl` chạy trên host, input tối đa 64 KiB |
+| `ParseCurl`, `ExportCurl` | §5.5; `ParseCurl` chạy trên host, input tối đa 64 KiB |
+| `ImportFile`, `ExportPostman` | §5.5; nhận định dạng, đường dẫn (UI: hộp thoại ở main process; tool agent: trong workspace) và phạm vi; trả báo cáo (tạo, bỏ qua, biến bí mật chờ gán, `origins` còn trống) |
+| `ApproveEnvironment`, `GetEnvironmentTrust` | Duyệt `env_label` và `origins` hiện tại cho agent (AC-19); chỉ từ UI của user, **tool agent không gọi được** |
 | `ListProtocols` | Giao thức engine hỗ trợ và khả năng của từng giao thức (để UI ẩn hay hiện tab) |
 | `ClearCookies` | Xoá cookie của (workspace, môi trường) |
 
@@ -265,6 +295,9 @@ Yêu cầu chung cho mọi giao thức mới: đi qua `Policy` và `Egress` (ch�
 | Tắt TLS để nghe lén | Mặc định bật; chỉ user, theo request, có biểu ngữ cố định; agent không tắt được |
 | Phát lại một duyệt cũ cho request khác | Duyệt gắn hash của request đã thay biến, dùng một lần; kiểm lại nhãn lúc thực thi |
 | Đường dẫn file trong body multipart hay import thoát ra ngoài workspace | Đọc qua luật đường dẫn của workspace (FE-02, FE-03); từ chối symlink ra ngoài |
+| Agent tự nới đích gửi bằng cách thêm origin hay hạ nhãn môi trường (qua tool API, tool file, hay `git pull` một repo độc) | Dấu vân tay `env_label` và `origins` đã duyệt (AC-19); thay đổi qua tool cần thẻ duyệt hiện diff; file lệch dấu vân tay thì agent không gửi được tới khi user duyệt trong UI; tool agent không có quyền duyệt |
+| File Postman độc (script, auth viết sẵn, `description` chứa prompt injection, URL tới dịch vụ nội bộ) | Script không bao giờ chạy và bị bỏ có báo; secret viết sẵn thành biến chờ gán; `description` là dữ liệu không tin cậy với agent; không thêm `origins` nên agent không gửi được tới URL trong file; user gửi tới URL đó vẫn qua cảnh báo §5.4 |
+| Xuất Postman làm lộ secret (qua giá trị biến, header, body mẫu hay `extract`) | Biến bí mật xuất không có giá trị; bộ quét secret chạy trên toàn bộ file trước khi ghi, thấy thì thay bằng biến chờ gán và báo; lịch sử và biến phiên không bao giờ vào file xuất |
 | Lộ cookie giữa các môi trường hay giữa user và agent | Bộ nhớ cookie theo (workspace, môi trường) và riêng cho phiên agent; xoá khi đổi môi trường hay khoá vault |
 | Ký tự bidi giả mạo URL hay header trên thẻ duyệt | Hiện thấy được ký tự điều khiển và bidi |
 | Token OAuth bị đánh cắp từ đĩa | Không ghi token ra đĩa (giai đoạn 2); PKCE và kiểm `state` cho luồng mã |
@@ -306,8 +339,8 @@ Yêu cầu chung cho mọi giao thức mới: đi qua `Policy` và `Egress` (ch�
 
 | GĐ | Nội dung | Điều kiện hoàn thành |
 | --- | --- | --- |
-| 1 | Engine HTTP, mô hình `Exchange`, file request và môi trường, biến và biến bí mật, `Send` và `Cancel` có luồng sự kiện, `Policy` và `Egress` cho user, phản hồi (body, header, cookie, timing), lịch sử sealed, module UI (sidebar, workbench, môi trường), import curl và export curl | API-E01 đến API-E14 qua |
-| 2 | Auth OAuth2, `extract` và `assert`, tool agent và duyệt, import Postman, OpenAPI và `.http`, panel "Ask agent", màn hình `api.request` cho agent mở | API-E15 đến API-E20 qua |
+| 1 | Engine HTTP, mô hình `Exchange`, file request và môi trường, biến và biến bí mật, `Send` và `Cancel` có luồng sự kiện, `Policy` và `Egress` cho user, phản hồi (body, header, cookie, timing), lịch sử sealed, module UI (sidebar, workbench, môi trường), import curl và export curl, **nhập và xuất Postman** | API-E01 đến API-E14 và API-E20 qua |
+| 2 | Auth OAuth2, `extract` và `assert`, tool MCP của agent (đọc, gửi, **tạo và sửa, nhập và xuất**) và duyệt, ghim quyền gửi, import OpenAPI và `.http`, panel "Ask agent", màn hình `api.request` cho agent mở | API-E15 đến API-E19 và API-E21 đến API-E24 qua |
 | 3 | Đường hầm SSH (H-62), mTLS, SigV4, cấu hình proxy theo request, chế độ GraphQL, chạy cả collection | Evidence bổ sung theo đặc tả bổ sung |
 | 4 | WebSocket và SSE, gRPC, socket thô: mỗi giao thức một đặc tả và một lượt giao riêng (§12) | Theo từng đặc tả |
 
@@ -334,7 +367,11 @@ Yêu cầu chung cho mọi giao thức mới: đi qua `Policy` và `Egress` (ch�
 | **API-E17** | Tool agent: không có tool gửi URL tuỳ ý; `fugue_api_list` và `fugue_api_describe` không trả `origins`, biến hay giá trị; `fugue_api_send` qua duyệt, duyệt gắn hash của request đã thay biến và dùng một lần; kết quả bị cắt 32 KB, header nhạy cảm bị bỏ, nằm trong khối `data`; giới hạn tốc độ |
 | **API-E18** | Extract và assert: JSONPath, header, regex; biến phiên đánh dấu bí mật được che ngay; assert báo giá trị thực tế đã che; không có đường chạy code |
 | **API-E19** | OAuth2: client credentials làm mới trước hạn; mã PKCE với `state` và `code_verifier` đúng; cổng loopback đóng sau một lần dùng; token không ghi ra đĩa |
-| **API-E20** | Import: Postman (script bị bỏ và báo), OpenAPI, `.http`; không ghi đè file có sẵn; giới hạn kích thước; đường dẫn ngoài workspace bị từ chối |
+| **API-E20** | Postman: nhập v2.1 (thư mục lồng nhau, biến, auth, script bị bỏ và báo từng chỗ, request chưa hỗ trợ bị bỏ và báo, secret viết thẳng thành biến chờ gán, `origins` để trống); nhập file môi trường (nhãn bắt buộc chọn); xuất collection và môi trường không chứa giá trị secret; **khứ hồi** nhập, xuất rồi nhập lại giữ nguyên request, header, body, auth; không ghi đè file có sẵn; giới hạn 16 MiB; đường dẫn ngoài workspace bị từ chối; fuzz cho bộ phân tích JSON Postman |
+| **API-E21** | Import OpenAPI 3 và `.http`: sinh request theo `servers` và `paths`, `servers` thành biến `base_url`, không thêm `origins`, bỏ script, không ghi đè |
+| **API-E22** | Tool tạo và sửa của agent: cùng bộ kiểm với UI (lược đồ, credential chỉ nhận biến, giới hạn, stamp); không tool nào nhận hay trả giá trị secret; `fugue_api_secrets` chỉ trả tên; tạo secret hay gán giá trị bị từ chối; giới hạn tốc độ |
+| **API-E23** | Ghim quyền gửi (AC-19): đổi `origins` hay `env_label` qua tool agent cần thẻ duyệt hiện diff; file môi trường bị sửa bằng tool file, `git pull` hay sửa tay làm `fugue_api_send` bị từ chối cho tới khi user duyệt trong UI; lần gửi của user không bị ảnh hưởng; tool agent không gọi được `ApproveEnvironment` |
+| **API-E24** | Nhập collection Postman độc từ file trong workspace qua `fugue_api_import`: không thêm `origins`, không chạy script, prompt injection trong `description` tới agent chỉ trong khối `data`, gửi tới host ngoài `origins` nhận `origin_not_allowed` |
 
 ## 18. Phụ thuộc
 
