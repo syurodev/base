@@ -1,0 +1,307 @@
+---
+title: Code intelligence
+description: "H-64 — dịch vụ code intelligence đa ngôn ngữ của host Fugue: điều phối nhiều language server theo file, ngân sách tài nguyên, dữ liệu bền giữa các phiên, workspace lớn nhiều thư mục, liên kết xuyên ngôn ngữ có nhãn độ tin cậy, tool đọc cho agent, bộ kiểm chứng backend và danh sách mối đe doạ."
+---
+
+# Code intelligence
+
+Trạng thái: **v0.1 (2026-12-15), chủ dự án duyệt 2026-12-15.** Mảng H-64 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map). Mở rộng phần language server của [editor file](/dev-kit/core-harness/file-editor) (H-61, §5.3 và §5.4): H-61 giao go to definition cho một server mỗi ngôn ngữ; trang này là hợp đồng để từ đó lớn lên thành IDE, và không đổi gì ở những gì H-61 đã chốt.
+
+Số đo trong trang lấy từ phép đo ngày 2026-12-14 và 2026-12-15 trên một máy, một repo Java 938 file, Gradle chạy offline. Chúng là mốc tham chiếu để đặt ngân sách và viết test, không phải cam kết hiệu năng.
+
+## 1. Mục đích và phạm vi
+
+Một người làm việc với nhiều ngôn ngữ trong cùng một workspace lớn (Java, YAML, Go, TypeScript, proto) cần: nhảy tới định nghĩa, tìm tham chiếu, tìm symbol, xem lỗi, và sau này hover, completion, rename. Agent cần cùng những khả năng đó ở dạng tool đọc, thay cho `grep`.
+
+Trang này **không** thiết kế một bộ phân tích mới cho từng ngôn ngữ. Phân tích sâu đã có server tốt nhất của từng ngôn ngữ. Giá trị của host nằm ở bốn việc:
+
+1. **Điều phối:** chọn đúng server cho từng file, quản lý vòng đời, giữ trong ngân sách CPU và RAM.
+2. **Workspace lớn:** nạp theo nhu cầu, loại trừ thứ không phải mã nguồn, giữ dữ liệu giữa các phiên.
+3. **Liên kết xuyên ngôn ngữ:** những quan hệ không server đơn ngôn ngữ nào thấy (khoá YAML tới thuộc tính Java, proto tới mã sinh ra, OpenAPI tới handler).
+4. **Một nơi đo và kiểm chứng:** nhận hay thay backend phải qua cùng một bộ test và số đo.
+
+| Trong phạm vi | Ngoài phạm vi |
+| --- | --- |
+| Bộ điều phối LSP trong host, nhiều backend, nhiều root | Tự viết bộ phân tích đầy đủ cho một ngôn ngữ |
+| Ngân sách tài nguyên, dừng khi rảnh, khởi động lại có giới hạn | Cài hay tải language server hộ user |
+| Dữ liệu bền theo workspace, loại trừ worktree lồng và thư mục build | Debug adapter (DAP), test runner, build system |
+| Tầng cú pháp trong host và liên kết xuyên ngôn ngữ (giai đoạn sau) | Mở Fugue như một LSP cho editor bên ngoài |
+| Tool đọc cho agent, kết quả là dữ liệu không tin cậy | Cho server hay agent tự sửa file (xem CI-09) |
+| Bộ kiểm chứng và tiêu chí nhận backend | Chạy language server từ xa trên máy khác |
+
+## 2. Quyết định
+
+| ID | Quyết định |
+| --- | --- |
+| CI-01 | **Host là bộ điều phối, không phải bộ phân tích.** Mỗi ngôn ngữ dùng một backend bên ngoài, host chọn backend theo file và giữ vòng đời. Không có đường code nào trong host tự giải ngữ nghĩa Java, Go hay TypeScript |
+| CI-02 | **Backend là một hợp đồng, không phải một sản phẩm:** một process nói LSP qua stdio, chạy theo bảng dòng cố định (ngôn ngữ, đuôi file, lệnh, argv). Một ngôn ngữ có thể có nhiều backend; mỗi workspace chọn một. Ngôn ngữ cài đặt của backend (Go, Rust, Java, TypeScript) không ảnh hưởng hợp đồng |
+| CI-03 | **Mở rộng `fugue.lang.v1` và `internal/lang`, không thêm package song song.** RPC của H-61 giữ nguyên; trang này chỉ thêm RPC và trường (§6) |
+| CI-04 | **Ba tầng, mỗi tầng chạy và hỏng độc lập:** L0 cú pháp (nhanh, trong host, không chạy code của project), L1 liên kết xuyên ngôn ngữ (chỉ mục do host dựng), L2 backend LSP. Tầng cao hỏng thì tầng thấp vẫn trả lời, và câu trả lời ghi rõ nó đến từ tầng nào |
+| CI-05 | **Ngân sách tài nguyên là hợp đồng của host** (§5): số server chạy cùng lúc, trần RAM (PSS) mỗi server và tổng, mức ưu tiên CPU, giới hạn heap, dừng khi rảnh. Vượt thì dừng server dùng gần đây nhất ít nhất, không bao giờ làm chậm agent hay UI |
+| CI-06 | **Nạp workspace theo nhu cầu.** Workspace lớn gồm nhiều root; mỗi root là một project độc lập cho backend. Chỉ root có file đang mở, hoặc root agent hay user nhắc tới, mới được nạp. Không bao giờ nạp cả workspace ngay lúc mở (§4) |
+| CI-07 | **Dữ liệu của backend bền giữa các phiên**, nằm trong thư mục dữ liệu của Fugue theo (workspace, root, backend, phiên bản), xoá được, mode 0700, không bao giờ trong cây của project (§4.3). Khởi động lại dùng lại dữ liệu này |
+| CI-08 | **Loại trừ mặc định:** worktree lồng và worktree anh em của repo, thư mục build, cache phụ thuộc, và thứ `.gitignore` đã loại. Danh sách này được host tính và truyền cho backend; backend không tự quét lại (§4.2) |
+| CI-09 | **Server không bao giờ sửa file.** Mọi `workspace/applyEdit` bị từ chối như H-61. Rename và refactor ở giai đoạn sau trả `WorkspaceEdit` dưới dạng bản xem trước; host áp dụng qua đường ghi có điều kiện của [editor file](/dev-kit/core-harness/file-editor) và [tool file](/dev-kit/core-harness/file-tools), có xác nhận của user |
+| CI-10 | **Kết quả có nhãn xuất xứ.** Mỗi location mang `source` (`lsp`, `syntax`, `link`) và `confidence` (`exact` hoặc `heuristic`). Kết quả `heuristic` không bao giờ trộn lẫn vào danh sách `exact` mà không đánh dấu (§7) |
+| CI-11 | **Backend chạy trong sandbox**, cùng cơ chế với [sandbox runtime](/dev-kit/core-harness/sandbox-runtime): workspace chỉ đọc, ghi chỉ vào thư mục dữ liệu và cache build, mạng theo sandbox profile của workspace (§9) |
+| CI-12 | **Agent dùng cùng dịch vụ qua tool đọc** (§8). Kết quả từ backend là dữ liệu không tin cậy với agent, đi qua luật của [an toàn nội dung](/dev-kit/core-harness/content-safety) |
+| CI-13 | **Nhận một backend phải qua bộ kiểm chứng** (§11): số đo tài nguyên, độ trễ và độ đúng so với backend tham chiếu. Backend nhẹ nhưng kém đúng không thay được mặc định; nó chỉ là lựa chọn của workspace |
+| CI-14 | **Hợp đồng không gắn ngôn ngữ cài đặt của host.** Trang này giữ nguyên dù host viết bằng Go hay Rust. Backend viết bằng ngôn ngữ nào cũng cắm được qua LSP |
+
+## 3. Kiến trúc
+
+```mermaid
+flowchart LR
+  App["App - editor, bảng vấn đề, tìm symbol"] -->|"Connect: fugue.lang.v1"| Svc["LangService trong host"]
+  Agent["Agent - tool code_*"] -->|"fugue mcp-bridge"| Svc
+  Svc --> Router["Router - file tới ngôn ngữ tới backend"]
+  Svc --> Model["Workspace model - root, loại trừ, buffer"]
+  Router --> Sup["Supervisor - vòng đời và ngân sách"]
+  Sup -->|"stdio, trong sandbox"| B1["Backend Java"]
+  Sup -->|"stdio, trong sandbox"| B2["Backend YAML"]
+  Sup -->|"stdio, trong sandbox"| B3["Backend Go, TS, Rust, proto"]
+  Svc --> Syn["L0 cú pháp"]
+  Svc --> Link["L1 liên kết xuyên ngôn ngữ"]
+  Model --> Data["Thư mục dữ liệu theo workspace"]
+  B1 --> Data
+```
+
+| Thành phần | Trách nhiệm |
+| --- | --- |
+| `LangService` | Mặt Connect của host, chỉ cho principal `local` với client kind `app` và, qua tool, principal `session` (§8) |
+| Router | Từ đường dẫn tới ngôn ngữ (đuôi file, sau này shebang và `.gitattributes`), từ (workspace, root, ngôn ngữ) tới backend đã chọn |
+| Supervisor | Khởi động theo nhu cầu, dừng khi rảnh, khởi động lại có giới hạn, đo PSS và CPU, áp ngân sách (§5), phát trạng thái |
+| Workspace model | Danh sách root, tập loại trừ (§4.2), các buffer đang mở theo cửa sổ (nhiều cửa sổ dùng chung một server mỗi root) |
+| L0 cú pháp | Outline, tìm symbol theo tên trong file, khoảng gập; không cần consent vì không chạy code project (§7.1) |
+| L1 liên kết | Chỉ mục quan hệ xuyên ngôn ngữ do các linker dựng (§7.2) |
+
+## 4. Workspace lớn
+
+### 4.1 Nạp theo nhu cầu
+
+Một workspace như `fsap` có 79 thư mục cấp trên, 62 repo git, hơn 60 nghìn file Java. Mở hết cùng lúc là cách nhanh nhất để quá tải máy. Luật:
+
+- Một **root** là một thư mục có dấu hiệu build hay repo (`build.gradle*`, `pom.xml`, `go.mod`, `package.json`, `Cargo.toml`, `.git`), do host dò một lần ở mức nông (độ sâu tối đa 3, bỏ thư mục loại trừ) và cache theo workspace.
+- Backend được khởi động **mỗi (root, ngôn ngữ)**, `cwd` và `rootUri` là root đó, khi lần đầu có `SyncDocument` hay truy vấn cho một file trong root.
+- Root liên quan tới nhau (module Gradle, Maven reactor) là **một project** với backend Java; host nhận biết bằng file build gốc, không đoán.
+- Khi file đang mở thuộc root X, host **không** tự nạp root Y chỉ vì X phụ thuộc Y. Nạp thêm khi user hay agent hỏi về một file trong Y, hoặc qua `PrewarmRoot` (user chủ động, §6).
+- Tối đa 8 root có backend sống cùng lúc cho mỗi workspace (CI-05 áp thêm trần tổng).
+
+### 4.2 Tập loại trừ
+
+Host tính một lần mỗi root và truyền cho backend (qua tuỳ chọn khởi tạo của backend, khoá nằm trong bảng dòng):
+
+| Nhóm | Ví dụ | Nguồn |
+| --- | --- | --- |
+| Worktree lồng | thư mục chứa `.git` là file (git worktree) bên trong root | `git worktree list` và quét `.git` dạng file |
+| Worktree anh em | thư mục cùng cấp là worktree của chính repo này | `git worktree list` |
+| Build và cache | `build`, `target`, `out`, `node_modules`, `.gradle`, `dist`, `.next` | bảng cố định theo ngôn ngữ |
+| Ignore | thứ `.gitignore` của root loại | `git check-ignore` hoặc tự phân tích |
+| Thư mục lớn bất thường | thư mục có hơn 20 nghìn file con trực tiếp | ngưỡng cố định, user bỏ loại được |
+
+Lý do đo được: ở một repo thật, 22.063 file Java trong root nhưng chỉ 2.333 nằm ngoài các worktree lồng. Backend nạp cả hai nhóm sẽ trả lỗi và tốn RAM cho phần user không hề đang làm việc.
+
+User xem và sửa danh sách loại trừ của workspace trong cài đặt workspace; thay đổi chạy lại backend của root đó.
+
+### 4.3 Dữ liệu bền
+
+- Đường dẫn: thư mục dữ liệu Fugue, theo `workspace_id`, hash của root, tên backend và phiên bản backend. Phiên bản đổi thì dùng thư mục mới, thư mục cũ dọn sau 14 ngày.
+- Mode 0700. Nằm ngoài cây của project để không lọt vào commit, snapshot hay diff theo lượt.
+- Chứa nội dung suy ra từ mã nguồn nên **nhạy cảm như chính workspace**: không vào log, export hay báo lỗi; xoá khi xoá workspace khỏi Fugue; có RPC `ResetLanguageData` để user xoá tay.
+- Mốc đo: khởi động lại với dữ liệu sẵn có cần 24 đến 33 giây-CPU và 15 đến 18 giây tới sẵn sàng, so với 231 đến 338 giây-CPU và 66 đến 89 giây khi chạy lạnh (§10).
+
+## 5. Ngân sách tài nguyên
+
+Giá trị mặc định đề xuất, cần xác nhận lại bằng phép đo trên workspace thật của user trước khi chốt:
+
+| Tham số | Mặc định | Ghi chú |
+| --- | --- | --- |
+| Server chạy cùng lúc trên cả host | 4 (như H-61) | Server thứ năm dừng server ít dùng nhất |
+| Tổng PSS của mọi backend | 3 GiB | Vượt thì dừng server ít dùng nhất; một server đang xử lý truy vấn không bị dừng giữa chừng |
+| PSS tối đa mỗi backend | 2 GiB | Vượt thì dừng, hiện trạng thái `over_budget` kèm gợi ý giảm số root |
+| Heap Java | 1 GiB, 2 GiB khi root có trên 5.000 file Java | Qua tham số JVM trong bảng dòng, không do workspace tự đặt |
+| Ưu tiên CPU | `nice` 10 cho backend; agent và UI không bị đói | Qua cgroup hay `nice`, tuỳ nền tảng |
+| Dừng khi rảnh | 10 phút không có request (như H-61) | Dữ liệu bền giữ nguyên (CI-07) |
+| Khởi động lại | Chờ 1, 2, 4 giây; tối đa 3 lần trong 5 phút (như H-61) | Lần thứ tư là `failed` tới hết cửa sổ |
+| Import build (Gradle, Maven) | 1 import cùng lúc cho cả host | Ví dụ: import hai root cùng lúc làm CPU tăng gấp đôi mà không nhanh hơn |
+| Khởi động lạnh | Chạy ở nền, UI hiện tiến độ; truy vấn trong lúc đó trả `lang.starting` kèm phần trăm nếu có | Không chặn UI hay lượt của agent |
+
+Supervisor lấy mẫu PSS và CPU của cây process mỗi 5 giây và phát qua `WatchLanguageStatus` (§6). Đó là nguồn cho chỉ báo trong app và cho test ngân sách.
+
+## 6. Host API
+
+Mở rộng `fugue.lang.v1`. Cột **GĐ** là giai đoạn giao (§12). Mọi RPC cho principal `local` với client kind `app`; tool của agent ở §8.
+
+| RPC | Input | Output | GĐ |
+| --- | --- | --- | --- |
+| `ListLanguageServers`, `SetLanguageConsent`, `SyncDocument`, `GoToDefinition` | như [editor file §5.3](/dev-kit/core-harness/file-editor) | không đổi | 0 |
+| `ListBackends` | `workspace_id` | Mỗi ngôn ngữ: các backend ứng viên, `installed`, backend đang chọn, `state` | 1 |
+| `SetBackend` | `command_id`, `workspace_id`, `language`, `backend` | — | 2 |
+| `FindReferences` | như `GoToDefinition`, thêm `include_declaration` | Danh sách location có `source` và `confidence`; tối đa 200, cờ `truncated` | 1 |
+| `DocumentSymbols` | `workspace_id`, `root_name`, `path` | Cây symbol của file | 1 |
+| `WorkspaceSymbols` | `workspace_id`, `query`, `scope` (`workspace` hoặc `all_deps`, mặc định `workspace`) | Tối đa 100 symbol; `all_deps` gồm cả lớp thư viện và ghi rõ trong kết quả | 1 |
+| `WatchDiagnostics` | `workspace_id`, `root_name`, `path?` | Stream chẩn đoán (mức, khoảng, mã, thông điệp); không phát file chưa mở trừ khi có `path` | 1 |
+| `WatchLanguageStatus` | `workspace_id` | Stream trạng thái mỗi (root, backend): `state`, tiến độ, PSS, CPU, lý do `degraded` hoặc `over_budget` | 1 |
+| `PrewarmRoot` | `command_id`, `workspace_id`, `root_name` | — | 1 |
+| `ResetLanguageData` | `command_id`, `workspace_id`, `root_name?` | — (dừng backend rồi xoá thư mục dữ liệu) | 1 |
+| `Hover` | như `GoToDefinition` | Nội dung đã làm sạch (chỉ văn bản và markdown của Streamdown theo ER-13, không HTML) | 2 |
+| `Complete` | như `GoToDefinition`, thêm `trigger` | Tối đa 100 mục; có `is_incomplete` | 2 |
+| `PreviewRename` | như `GoToDefinition`, thêm `new_name` | Bản xem trước `WorkspaceEdit` theo file và khoảng; **không áp dụng** | 2 |
+| `ListLinks` | `workspace_id`, `root_name`, `path`, `line`, `character` | Các liên kết xuyên ngôn ngữ tại vị trí, mỗi liên kết có `confidence` | 3 |
+
+Mã lỗi mới (cạnh `lang.timeout`, `lang.no_server`, `lang.server_failed` của H-61): `lang.starting`, `lang.degraded`, `lang.over_budget`, `lang.root_not_loaded`, `lang.unsupported` (backend không có khả năng đó, kèm tên khả năng).
+
+**Khả năng theo backend.** Sau `initialize`, host đọc `capabilities` của backend và chỉ phơi RPC mà backend hỗ trợ. RPC không hỗ trợ trả `lang.unsupported`, không giả lập bằng tìm văn bản.
+
+**Request từ server tới host.** Chỉ chấp nhận: `window/workDoneProgress/create`, `$/progress`, `window/logMessage` (không ghi, §9), `workspace/configuration` (host trả giá trị từ bảng dòng và tập loại trừ), `client/registerCapability` cho watcher file (host tự theo dõi file, không giao quyền cho server). Mọi request khác, kể cả `workspace/applyEdit`, bị từ chối (CI-09).
+
+## 7. Các tầng L0 và L1
+
+### 7.1 L0: cú pháp
+
+- Mục đích: trả lời tức thì khi backend chưa sẵn sàng hoặc không có (YAML cấu hình, Markdown, file lạ): outline, tìm symbol theo tên trong một file, khoảng gập, và vị trí khối cho agent đọc theo symbol.
+- Chạy trong host bằng bộ phân tích cú pháp tăng dần có ngữ pháp theo ngôn ngữ; không chạy code của project nên **không cần consent** của FE-10.
+- Ranh giới: L0 chỉ biết file đang xét, không biết kiểu hay tham chiếu xuyên file. Không bao giờ giả làm `GoToDefinition`.
+- Cách cài (thư viện, cgo hay tiến trình riêng) chưa chốt; xem câu hỏi mở §14.
+
+### 7.2 L1: liên kết xuyên ngôn ngữ
+
+Đây là phần backend đơn ngôn ngữ không làm được. Mỗi **linker** là một mô-đun nhỏ khai báo hai đầu của một loại liên kết và cách khớp:
+
+| Linker | Đầu A | Đầu B | Độ tin cậy |
+| --- | --- | --- | --- |
+| `config-key` | Khoá trong file YAML hay properties của Spring | `@Value`, `@ConfigurationProperties` và field tương ứng trong Java | `exact` khi tên đầy đủ khớp, `heuristic` khi qua relaxed binding |
+| `proto` | Message và service trong `.proto` | Kiểu sinh ra trong Go, Java, TypeScript | `exact` khi có file sinh và hướng dẫn sinh khớp |
+| `openapi` | `operationId` và đường dẫn trong spec | Handler và client | `heuristic` |
+| `http-route` | Chuỗi đường dẫn trong lời gọi HTTP của client | Handler khai báo route ở server | `heuristic` |
+
+Luật cho mọi linker:
+
+- Mỗi liên kết có `source = link`, `confidence`, và `reason` (mã ngắn, ví dụ `name_equal`, `relaxed_binding`) để user hiểu tại sao nó hiện.
+- **Heuristic hiện riêng** trong UI (nhóm "Có thể liên quan"), không bao giờ nằm lẫn trong danh sách tham chiếu `exact`. Lý do đo được: một backend nhẹ đã thử trả thêm các vị trí tên trường (cùng dòng với kiểu) trong 12 trên 63 tham chiếu cho một lớp Spring (khoảng 19%); với "tìm mọi chỗ dùng của kiểu này" đó là nhiễu, với "xem bean này được tiêm ở đâu" nó lại hữu ích. Gắn nhãn cho phép giữ cả hai.
+- Linker chỉ đọc file mà workspace cho đọc, theo luật của [tool file](/dev-kit/core-harness/file-tools) và tập loại trừ §4.2; chỉ mục L1 nằm trong thư mục dữ liệu §4.3.
+- Thêm linker là thêm một mô-đun và test, không sửa thiết kế. Linker chỉ có trong code của host, không do workspace khai báo.
+
+## 8. Tool cho agent
+
+Agent dùng cùng dịch vụ qua `fugue mcp-bridge` ([vendor runtime](/dev-kit/core-harness/vendor-runtime), [tool system](/dev-kit/core-harness/tool-system)). Tên cuối cùng theo quy ước tool system; tạm gọi:
+
+| Tool | Chức năng | Quyền |
+| --- | --- | --- |
+| `code_definition` | Định nghĩa của symbol tại (file, dòng, cột) | Đọc |
+| `code_references` | Tham chiếu, có `confidence` | Đọc |
+| `code_symbols` | Outline của file hoặc tìm symbol trong workspace | Đọc |
+| `code_diagnostics` | Chẩn đoán hiện tại của một file hay root | Đọc |
+
+- Cả bốn là tool **chỉ đọc**, theo luật của sandbox profile hiện hành: không gọi được khi workspace chưa đồng ý chạy server (FE-10), và gọi cũng không tự đồng ý hộ.
+- Kết quả bị chặn kích thước (tối đa 50 location, 4 KiB văn bản mỗi mục) và đi qua [an toàn nội dung](/dev-kit/core-harness/content-safety): tên symbol, tài liệu và thông điệp lỗi do server trả có thể chứa văn bản do kẻ tấn công đặt vào mã nguồn, nên là dữ liệu không tin cậy, không phải chỉ dẫn cho agent.
+- Chưa có tool ghi (rename, code action) cho agent trong trang này. Khi có, chúng đi qua đường duyệt của [interaction](/dev-kit/core-harness/interaction) như mọi lần ghi file.
+- Agent không có tool bật hay tắt backend, đổi consent hay đổi ngân sách.
+
+## 9. Bảo mật
+
+Kế thừa FE-08 tới FE-12 của H-61 và thêm các điểm sau:
+
+- **Backend chạy mã của project.** Gradle và Maven chạy script build, annotation processor chạy mã trong classpath, plugin của server có thể làm tương tự. Vì vậy consent theo workspace (FE-10) vẫn bắt buộc, và backend chạy trong **sandbox** (CI-11): workspace chỉ đọc, ghi vào thư mục dữ liệu §4.3 và thư mục cache của công cụ build, mạng theo sandbox profile của workspace. Profile không cho mạng thì import build chạy offline và hiện `degraded` với lý do `deps_unavailable` thay vì tự mở mạng.
+- **Env sạch** theo [tool system §7.3](/dev-kit/core-harness/tool-system#73-env-của-host): không mang secret của vault hay biến của Fugue vào backend.
+- **Bảng backend cố định trong code**, như H-61: không có đường cho workspace khai báo lệnh tuỳ ý. Chọn backend (`SetBackend`) chỉ trong danh sách đã biết, lưu ở `policy.language_servers` của `fugue.toml` và chịu xác nhận như mọi khoá `policy.*`.
+- **Đường dẫn trong kết quả** là dữ liệu không tin cậy: chuẩn hoá, giải symlink, kiểm theo luật FE-03 và §5.4 của H-61 trước khi trả cho app hay agent.
+- **Không log nội dung.** Stderr của backend không được giữ (FE-12); `window/logMessage` bị bỏ. Log chỉ có id, tên method, kích thước, mã lỗi, PSS và CPU.
+- **Dữ liệu bền** (§4.3) nhạy cảm như workspace; mode 0700, không nằm trong cây project, không vào export.
+- **Từ chối dịch vụ:** giới hạn kích thước message (4 MiB), số kết quả (§6), số tài liệu mở mỗi server (64), thời gian mỗi truy vấn (5 giây, như H-61) và ngân sách §5.
+- **Bản phân phối của backend.** Fugue không đóng gói, không tải, không cập nhật backend (H-61). Backend nào được thêm vào bảng cần giấy phép cho phép dùng như một chương trình ngoài và xuất xứ kiểm chứng được; điều này kiểm khi duyệt PR đổi bảng, không kiểm lúc chạy.
+
+## 10. Số đo tham chiếu
+
+Cùng nguồn Java (938 file, Gradle 9 offline, JDK 25, máy 12 lõi đang chịu tải nền 41 đến 46%):
+
+| Phép đo | Backend Java mặc định (language server của Eclipse JDT) | Backend nhẹ thử nghiệm |
+| --- | --- | --- |
+| Chạy lạnh: thời gian tới sẵn sàng | 66 đến 89 giây | 19,5 giây |
+| Chạy lạnh: CPU | 231 đến 338 giây-CPU | 40 đến 42 giây-CPU |
+| Chạy lạnh: PSS | 1,67 đến 1,69 GiB (đỉnh 1,88) | 0,87 GiB (gồm daemon Gradle) |
+| Chạy lại với dữ liệu sẵn có | 15 đến 18 giây, 24 đến 33 giây-CPU, 0,76 đến 0,79 GiB | 9,5 giây, 0,5 giây-CPU, 0,18 GiB |
+| CPU lúc rảnh | 0,2% | 0,2% |
+| Lần đầu hover, references, completion | 392 ms, 819 ms, 225 ms | 2 đến 5 ms, 95 đến 107 ms, 8 ms |
+
+Workspace lớn hơn (backend mặc định): một root 22 nghìn file Java với heap 2 GiB mất 59,5 giây, 251 giây-CPU và 2,4 GiB; mười root cùng lúc (27 project, một phần import thất bại offline) mất 156 giây, 576 giây-CPU và 4,6 GiB. Từ đó ngân sách §5 coi mỗi root Java thêm vào có giá khoảng 0,3 GiB trở lên, và trần tổng 3 GiB nghĩa là không thể giữ cả workspace lớn nạp sẵn.
+
+Độ đúng references cho một lớp Spring có 50 dòng tham chiếu (đối chiếu với tìm văn bản): backend mặc định khớp; backend nhẹ có 49 trong 50 dòng, thiếu một tham chiếu trong Javadoc `@link`, và thêm 12 vị trí không phải tham chiếu tới kiểu. Completion và tìm symbol của hai backend khác ngữ nghĩa (một bên chỉ trả thành viên trong phạm vi, bên kia trả kiểu; một bên chỉ kiểu trong workspace, bên kia gồm cả thư viện) nên không so từng mục được. Chẩn đoán, Lombok, MapStruct và nhiều root chưa được đo.
+
+## 11. Bộ kiểm chứng backend
+
+Một harness chạy được trên máy dev và CI nặng (không chạy trong CI mặc định), dùng cho CI-13:
+
+1. **Corpus:** một tập workspace nhỏ, có mặt các ngôn ngữ của bảng, với kết quả mong đợi viết sẵn (định nghĩa, tham chiếu, symbol, chẩn đoán) và một bộ nguồn lớn không commit (đường dẫn truyền vào), dùng để đo tài nguyên.
+2. **Đo tài nguyên:** thời gian tới sẵn sàng (không còn tiến độ và CPU dưới 5% trong 8 giây), giây-CPU của cây process, PSS đỉnh và lúc rảnh, CPU lúc rảnh; chạy lạnh, chạy lại với dữ liệu sẵn có, và lúc rảnh 60 giây.
+3. **Đo độ trễ:** mỗi truy vấn lặp 3 lần; ghi lần đầu và các lần sau, vì lần đầu thường đắt hơn nhiều.
+4. **Đo độ đúng:** so với backend tham chiếu của ngôn ngữ và với kết quả mong đợi, theo cặp (tệp, dòng) và theo vị trí; báo riêng **thiếu** và **thừa**, vì thừa (nhiễu) và thiếu (bỏ sót) ảnh hưởng người dùng khác nhau.
+5. **Tiêu chí nhận làm backend mặc định:** không thiếu quá 2% và không thừa quá 5% tham chiếu của kho test; không vượt ngân sách §5; không chạy mã ngoài sandbox; chẩn đoán không báo lỗi giả trên corpus build sạch.
+6. **Tiêu chí nhận làm backend tuỳ chọn:** như trên nhưng được lệch về độ đúng nếu UI ghi rõ giới hạn đã biết.
+
+Harness ghi JSON và CSV theo giây để vẽ lại đường CPU và RAM, và chạy lại được để phát hiện hồi quy khi đổi phiên bản backend hay ngân sách.
+
+## 12. Giai đoạn giao
+
+| GĐ | Nội dung | Điều kiện hoàn thành |
+| --- | --- | --- |
+| 0 | Đã có trong H-61: go to definition, bảng 5 server, consent, vòng đời | — |
+| 1 | Supervisor có ngân sách và trạng thái; dữ liệu bền; tập loại trừ; nạp theo root; thêm backend Java và YAML vào bảng; references, symbols, diagnostics; `PrewarmRoot`, `ResetLanguageData`; bộ kiểm chứng §11 chạy được | CI-E01 đến CI-E10 qua |
+| 2 | Chọn backend theo workspace; hover, completion, rename xem trước; tool `code_*` cho agent | CI-E11 đến CI-E14 qua |
+| 3 | L0 cú pháp trong host; L1 và hai linker đầu (`config-key`, `proto`) | CI-E15 đến CI-E17 qua |
+
+Giai đoạn 1 chỉ cần Go trong host và các server đã có sẵn trên máy; không phụ thuộc quyết định đổi ngôn ngữ của host (CI-14).
+
+## 13. Lỗi và trường hợp biên
+
+| Trường hợp | Hành vi |
+| --- | --- |
+| Backend chưa cài | `lang.no_server` kèm tên lệnh nên cài; L0 vẫn trả outline nếu đã có (giai đoạn 3) |
+| Import build lỗi (thiếu plugin, thiếu mạng, repo riêng cần đăng nhập) | Trạng thái `degraded`, `reason = build_import_failed`; truy vấn theo file vẫn chạy ở chế độ cú pháp của backend nếu có; host **không** tự thử online hay dùng thông tin đăng nhập của user. Một lần đo offline có 7 trong 10 root thất bại vì thiếu plugin trong cache |
+| Root có hàng chục nghìn file | Áp tập loại trừ §4.2; nếu vẫn vượt trần heap thì `over_budget` và gợi ý bỏ thư mục |
+| Buffer chưa lưu | `SyncDocument` gửi văn bản; mọi truy vấn trả theo văn bản đang hiện, như H-61 |
+| Hai cửa sổ cùng workspace | Dùng chung một backend mỗi root; số phiên bản buffer theo cửa sổ gần nhất gửi lên; đóng cửa sổ chỉ `didClose` các tài liệu của cửa sổ đó |
+| File ngoài mọi root (thư viện chuẩn, cache module) | Chỉ xem, theo H-61 §5.4; không khởi động backend cho nó |
+| Backend chết giữa chừng | Theo luật H-61: khởi động lại có giới hạn rồi `failed`; buffer mở gửi lại khi sống lại |
+| Phiên bản backend đổi | Thư mục dữ liệu mới (CI-07); lần đầu chạy lạnh |
+| Đổi sandbox profile của workspace | Backend dừng và khởi động lại ở request kế tiếp, vì quyền ghi và mạng đổi |
+| Đĩa đầy | Dừng backend của root đó, `degraded` lý do `disk_full`; không xoá dữ liệu của root khác |
+| Nhiều backend cho một ngôn ngữ, user đổi giữa chừng | Dừng backend cũ, dữ liệu của hai backend nằm riêng (CI-07), không trộn |
+
+## 14. Câu hỏi mở
+
+1. **Gradle trong sandbox.** Daemon của Gradle sống lâu và dùng thư mục home riêng. Cần thử jail với `GRADLE_USER_HOME` riêng và cache chỉ đọc chia sẻ, và đo xem import offline có đủ cho phần lớn root không.
+2. **Ngân sách thật.** Các mặc định ở §5 dựa trên một máy. Cần đo trên workspace `fsap` đầy đủ với nhiều root và người dùng thao tác thật trước khi chốt.
+3. **Cách cài L0.** Bộ phân tích cú pháp tăng dần: nhúng thư viện (cần cgo), hay chạy như tiến trình riêng nói một giao thức nhỏ. Cần so chi phí cgo với yêu cầu đóng gói `.deb` ([desktop shell](/dev-kit/core-harness/desktop-shell)).
+4. **Nhiều backend cho một ngôn ngữ.** Cho phép chạy hai cùng lúc (ví dụ một nhẹ cho truy vấn tức thì, một nặng cho chẩn đoán) hay chỉ một. Chưa có số đo cho thấy lợi ích đủ lớn; để sau giai đoạn 2.
+5. **Backend của bên thứ ba chưa rõ giấy phép.** Quy tắc §9 yêu cầu giấy phép cho phép dùng như chương trình ngoài; chưa có trường hợp cụ thể cần duyệt.
+6. **Mở Fugue như một LSP cho editor bên ngoài.** Ngoài phạm vi trang này; xem lại khi có nhu cầu.
+7. **Đa root với phụ thuộc chéo** (một service phụ thuộc thư viện nội bộ ở root khác): nạp theo nhu cầu có thể cho kết quả thiếu khi root phụ thuộc chưa nạp. Cần quyết định trả `lang.root_not_loaded` hay tự nạp root đó.
+
+## 15. Evidence
+
+| ID | Nội dung |
+| --- | --- |
+| **CI-E01** | Router: với bảng dòng cố định, mỗi đuôi file và mỗi root cho đúng (ngôn ngữ, backend); đuôi lạ trả `lang.no_server`; không có lệnh nào dựng từ nội dung workspace |
+| **CI-E02** | Supervisor: khởi động theo nhu cầu, dừng sau 10 phút rảnh, khởi động lại 1, 2, 4 giây rồi `failed` ở lần chết thứ tư trong 5 phút, server thứ năm dừng server ít dùng nhất; mọi goroutine qua `supervise.Go` |
+| **CI-E03** | Ngân sách: backend giả vượt PSS mỗi server bị dừng với `over_budget`; tổng vượt 3 GiB dừng đúng server ít dùng nhất; server đang xử lý truy vấn không bị dừng giữa chừng; không có hồi quy làm UI hay lượt của agent chậm (đo bằng backend giả đốt CPU) |
+| **CI-E04** | Nạp theo nhu cầu: mở file ở root X chỉ khởi động backend cho X; không root nào khác được dò sâu quá 3 cấp; tối đa 8 root sống mỗi workspace |
+| **CI-E05** | Loại trừ: worktree lồng, worktree anh em, build, ignore và thư mục lớn bất thường được truyền cho backend giả và backend giả không thấy chúng; user bỏ loại một thư mục thì chạy lại |
+| **CI-E06** | Dữ liệu bền: khởi động lại dùng lại thư mục dữ liệu; đổi phiên bản backend dùng thư mục mới; mode 0700; nằm ngoài cây project; `ResetLanguageData` xoá và dừng đúng root; xoá workspace xoá dữ liệu của nó |
+| **CI-E07** | Server không sửa file: `workspace/applyEdit` và mọi request ngoài danh sách ở §6 bị từ chối; không có file nào đổi sau một lượt chạy backend giả cố ghi |
+| **CI-E08** | Sandbox: backend giả không ghi được vào workspace, ghi được vào thư mục dữ liệu; mạng theo profile; đổi profile khởi động lại backend; env không mang biến của vault hay của Fugue |
+| **CI-E09** | Kết quả không tin cậy: location ngoài root và đường dẫn bị chặn (symlink, `..`, đường dẫn trong danh sách chặn của tool file) bị bỏ hoặc chỉ mở chỉ đọc; message trên 4 MiB ngắt kết nối; kết quả vượt trần bị cắt và có cờ `truncated` |
+| **CI-E10** | Không log nội dung: stderr, văn bản tài liệu và `window/logMessage` không xuất hiện trong log, lỗi hay audit; test chạy backend giả in một chuỗi đánh dấu rồi quét mọi sink |
+| **CI-E11** | Chọn backend: `SetBackend` chỉ nhận tên trong bảng; thay đổi ghi `policy.language_servers` và chịu xác nhận như khoá `policy.*`; đổi giữa chừng dừng backend cũ |
+| **CI-E12** | Khả năng: RPC mà backend không hỗ trợ trả `lang.unsupported` kèm tên khả năng, không giả lập bằng tìm văn bản |
+| **CI-E13** | Tool agent: bốn tool chỉ đọc; không gọi được khi workspace chưa đồng ý; kết quả bị chặn kích thước và được đánh dấu không tin cậy; agent không có tool bật, tắt, đổi consent hay ngân sách |
+| **CI-E14** | Rename: `PreviewRename` không đổi file nào; áp dụng chỉ qua đường ghi có điều kiện và có xác nhận của user |
+| **CI-E15** | L0: outline và symbol theo file đúng trên corpus mỗi ngôn ngữ trong bảng; không cần consent; không chạy mã project; không bao giờ trả kết quả như `GoToDefinition` |
+| **CI-E16** | L1: mỗi linker có test dương và âm trên corpus; mỗi liên kết có `confidence` và `reason`; `heuristic` không bao giờ nằm trong danh sách `exact` |
+| **CI-E17** | Bộ kiểm chứng §11 chạy lại được với một lệnh, ghi JSON và CSV, và báo riêng thiếu và thừa; có test cho chính bộ đo bằng backend giả có kết quả biết trước |
+
+## 16. Phụ thuộc
+
+- Cần trước: [editor file](/dev-kit/core-harness/file-editor) (H-61, giai đoạn 0 của trang này), [Host API](/dev-kit/core-harness/host-api) (H-42), [sandbox runtime](/dev-kit/core-harness/sandbox-runtime) (H-25), [an toàn nội dung](/dev-kit/core-harness/content-safety) (H-26, H-27), [workspace và cấu hình](/dev-kit/core-harness/workspace) (H-34).
+- Dùng bởi: editor file và các màn kế tiếp của giai đoạn B (bảng vấn đề, tìm symbol), tool đọc code của agent ([tool file](/dev-kit/core-harness/file-tools), H-19) và tìm trong source cho user (H-57).
+- Không phụ thuộc: việc đổi ngôn ngữ cài đặt của host hay của client (CI-14).
