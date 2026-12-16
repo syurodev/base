@@ -1,60 +1,65 @@
 ---
 title: Module ArgoCD
-description: "H-65 — module ArgoCD cho user và agent trên một engine phía host (internal/argocd): kết nối nhiều server độc lập (SSO Keycloak qua Electron cookie capture + silent refresh, local login, API token), xem danh sách service, cập nhật realtime qua stream, xem resource tree và log Pod; không lộ token sang renderer; danh sách mối đe doạ và kết quả spike thực tế."
+description: "H-65 — module ArgoCD cho user và agent trên một engine phía host (internal/argocd): kết nối nhiều server độc lập (SSO qua cửa sổ đăng nhập của Electron, local login, API token); Electron chỉ đăng nhập và giao cookie một lần, host Go giữ phiên và tự refresh; danh sách service cập nhật realtime qua stream, resource tree, log Pod; tool chỉ đọc cho agent; danh sách mối đe doạ và kết quả spike thực tế."
 ---
 
 # Module ArgoCD
 
-Trạng thái: **v0.1 (đề xuất 2026-12-16, kèm kết quả spike thực tế trên ArgoCD v3.0.11 + Keycloak), chờ chủ dự án duyệt.** Mảng H-65 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map). Dùng [Host API](/dev-kit/core-harness/host-api) (§5.5 cho kho secret), [desktop shell](/dev-kit/core-harness/desktop-shell) (H-44) cho `BrowserWindow` đăng nhập SSO ở main process, [desktop renderer](/dev-kit/core-harness/desktop-renderer) (H-60) và [UI kit](/dev-kit/core-harness/ui-kit) (H-51) cho giao diện, [interaction](/dev-kit/core-harness/interaction) cho duyệt và nhãn môi trường, [an toàn nội dung](/dev-kit/core-harness/content-safety) (H-26, H-27) cho log Pod và dữ liệu trả về agent, và dự kiến dùng [cấu hình SSH](/dev-kit/core-harness/ssh) (H-62) cho server nội bộ qua bastion ở giai đoạn 3, [agent mở màn hình](/dev-kit/core-harness/agent-ui) (H-63) ở giai đoạn 2.
+Trạng thái: **v0.2 (2026-12-16), đề xuất, chờ chủ dự án duyệt.** v0.2 sửa theo review của PR #135: Electron chỉ đăng nhập và giao cookie cho host một lần, mọi dữ liệu phiên (token, cookie IdP, refresh, sign out) nằm ở host Go; session đăng nhập trong bộ nhớ thay cho partition `persist:`; kênh điều khiển main → `hostlink` ghi ở [desktop shell](/dev-kit/core-harness/desktop-shell) ES-13 (v0.5); secret theo mẫu `save_mode` của SSH và Database; read model chiếu trường và có ngân sách RAM; luật H-63 cho màn profile. v0.1 (2026-12-16) là bản đầu kèm kết quả spike trên ArgoCD v3.0.11 và Keycloak. Mảng H-65 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map). Dùng [Host API](/dev-kit/core-harness/host-api) (§5.6 cho kho secret), [desktop shell](/dev-kit/core-harness/desktop-shell) (H-44, ES-13) cho cửa sổ đăng nhập SSO, [desktop renderer](/dev-kit/core-harness/desktop-renderer) (H-60) và [UI kit](/dev-kit/core-harness/ui-kit) (H-51) cho giao diện, [interaction](/dev-kit/core-harness/interaction) cho xác nhận và nhãn môi trường, [an toàn nội dung](/dev-kit/core-harness/content-safety) (H-26, H-27) cho log Pod và dữ liệu trả về agent; giai đoạn 2 dùng [agent mở màn hình](/dev-kit/core-harness/agent-ui) (H-63), giai đoạn 3 dùng [cấu hình SSH](/dev-kit/core-harness/ssh) (H-62) cho server sau bastion.
 
 ## 1. Mục đích và phạm vi
 
-User theo dõi trạng thái triển khai các service (Application) trên nhiều ArgoCD server khác nhau ngay trong Fugue mà không cần mở trình duyệt web: ví dụ một server công ty xác thực qua Keycloak SSO (kể cả khi IdP khoá redirect URI localhost của CLI) và một server outsource hoặc dự án khác dùng tài khoản nội bộ (`username`/`password` hoặc API token). Agent có thể đọc trạng thái đồng bộ, resource tree và log Pod để chẩn đoán lỗi triển khai, không được phép thực hiện thao tác thay đổi trạng thái cluster.
+User theo dõi trạng thái triển khai các service (Application) trên nhiều ArgoCD server ngay trong Fugue, không cần mở trình duyệt. Ví dụ: một server công ty xác thực qua SSO Keycloak (kể cả khi IdP không cho redirect URI localhost của CLI) và một server outsource dùng tài khoản nội bộ (`username`/`password` hoặc API token). Agent đọc trạng thái đồng bộ, resource tree và log Pod để chẩn đoán lỗi triển khai; agent không có thao tác nào đổi trạng thái cluster.
 
 | Trong phạm vi (giai đoạn 1 và 2) | Ngoài phạm vi |
 | --- | --- |
-| Kết nối nhiều ArgoCD server độc lập qua profile (`sso_browser`, `local`, `api_token`) | Quản trị cluster, repository, project hay RBAC của ArgoCD |
-| Xem danh sách service kèm trạng thái `Sync` và `Health`, lọc theo project/trạng thái/tên | Sửa manifest YAML trực tiếp hoặc mở `kubectl exec` vào Pod |
-| Cập nhật trạng thái realtime qua SSE/chunked stream `/api/v1/stream/applications` | Cấp quyền Sync, Delete hay Rollback cho agent trong v1 |
-| Xem chi tiết Application, resource tree và stream log Pod trực tiếp trong Fugue | Tự giải mã hoặc lưu password SSO Keycloak của user |
-| In-process silent refresh cho phiên `sso_browser` khi sắp hết hạn token | Kết nối ArgoCD qua SSH tunnel / bastion (thuộc giai đoạn 3, dùng H-62) |
-| Giai đoạn 2: thao tác ghi nhẹ cho user (Refresh, Sync, Restart Pod) có xác nhận theo `env_label`; tool MCP chỉ đọc cho agent | Triển khai đồng bộ cấu hình profile qua đám mây của Fugue |
+| Nhiều ArgoCD server độc lập qua profile (`sso_browser`, `local`, `api_token`) | Quản trị cluster, repository, project hay RBAC của ArgoCD |
+| Danh sách service kèm `Sync` và `Health`, lọc theo project, trạng thái, tên | Sửa manifest YAML trực tiếp, `kubectl exec` vào Pod |
+| Cập nhật realtime qua stream `/api/v1/stream/applications` | Sync, Delete hay Rollback cho agent |
+| Chi tiết Application, resource tree, stream log Pod | Lưu mật khẩu SSO của user |
+| Host tự refresh phiên `sso_browser` khi sắp hết hạn | Kết nối qua SSH tunnel hoặc bastion (giai đoạn 3, H-62) |
+| Giai đoạn 2: Refresh, Sync, Restart cho user có xác nhận theo `env_label`; tool chỉ đọc cho agent | Đồng bộ profile qua đám mây |
 
 ## 2. Quyết định
 
 | ID | Quyết định |
 | --- | --- |
-| ARGO-01 | **Một engine host** `internal/argocd` làm chủ toàn bộ kết nối HTTP, SSE stream và log stream tới các ArgoCD server. Renderer không có quyền mạng và không bao giờ gọi trực tiếp tới ArgoCD hay IdP |
-| ARGO-02 | **Tách vai trò cho `sso_browser`:** Electron main process mở `BrowserWindow` đăng nhập trong một session partition cô lập (`persist:argocd:<profile_id>`), bắt cookie `argocd.token` (`HttpOnly`) ngay khi callback hoàn tất rồi gửi thẳng xuống `fugue serve` qua RPC `SubmitSsoToken`. Renderer không bao giờ nhìn thấy `argocd.token` hay cookie của Keycloak |
-| ARGO-03 | **Credential nằm sau vault:** `password` (chế độ `local`) và `api_token` chỉ lưu dưới dạng `secret_ref` trỏ vào kho secret của Host API (§5.5). Với `sso_browser`, `argocd.token` chỉ giữ trong RAM của host (mặc định không ghi ra đĩa), tự xoá khi vault khoá, Sign out hoặc tắt host |
-| ARGO-04 | **Đa profile độc lập:** mỗi profile gồm `id`, `name`, `base_url`, `auth_mode`, `env_label` bắt buộc (`dev`, `uat`, `stg`, `prod` hoặc nhãn tuỳ biến), `tls_insecure` (mặc định `false`), `default_projects` và `workspace_scope` (tuỳ chọn gắn workspace hoặc dùng toàn cục) |
-| ARGO-05 | **Một giao diện `TokenProvider` thống nhất bốn chế độ xác thực:** `sso_browser` (cookie capture qua Electron), `local` (`POST /api/v1/session`, tự re-login khi gặp `401`), `api_token` (giai đoạn 1), và `oidc_pkce` (dành cho giai đoạn 3 nếu server mở `cliClientID`) |
-| ARGO-06 | **In-process silent refresh cho `sso_browser`:** host đọc trường `exp` trong JWT (chỉ đọc metadata để tính thời gian hết hạn). Trước khi hết hạn 5 phút hoặc khi nhận `401`, host phát sự kiện `SilentRefreshRequested` tới Electron main process; main process mở `BrowserWindow` ẩn (`show: false`, timeout 10 giây) tới `<base_url>/auth/login` trong cùng partition `persist:argocd:<profile_id>`. Thành công thì gọi `SubmitSsoToken` im lặng; thất bại (session Keycloak hết hạn hoặc sau khi khởi động lại app vì `KEYCLOAK_IDENTITY` là session cookie) thì chuyển trạng thái sang `auth_required` để UI hiện nút "Đăng nhập lại", **không tự bật popup chen ngang** |
-| ARGO-07 | **Dùng `Authorization: Bearer <token>`** cho mọi lời gọi REST API và SSE stream tới ArgoCD (đã xác minh hoạt động trên ArgoCD v3.0.11 tách hoàn toàn khỏi cookie trình duyệt) |
-| ARGO-08 | **Stream realtime là nguồn cập nhật chính:** mỗi profile đang mở duy trì tối đa một kết nối `GET /api/v1/stream/applications`, reconnect theo exponential backoff khi đứt mạng, fallback sang poll chu kỳ nếu bị reverse proxy cắt stream dài, và gom batch delta (debounce 250 ms) trước khi đẩy xuống UI để giữ mượt cho cluster 700–2.000+ apps |
-| ARGO-09 | **Truy vấn `status.health` tương thích ArgoCD v3:** không cắt `fields` bằng `items.status.health.status` vì spike trên ArgoCD v3.0.11 cho thấy field `health` bị trả về `null`; dùng `items.status.health` (hoặc payload đủ trường ở read model của host rồi tự chiếu xuống UI) |
-| ARGO-10 | **Giai đoạn 1 chỉ đọc:** thao tác ghi nhẹ cho user (Refresh, Sync, Restart Pod) thuộc giai đoạn 2 và bắt buộc qua xác nhận theo `env_label` (luôn bắt buộc với `prod` và nhãn lạ). Tool MCP cho agent ở giai đoạn 2 chỉ đọc |
-| ARGO-11 | **Cứng hoá `BrowserWindow` đăng nhập SSO:** `nodeIntegration: false`, `contextIsolation: true`, `sandbox: true`, dùng partition riêng theo `profile_id`, chặn `window.open` / pop-up ngoài luồng IdP, và đóng cửa sổ ngay lập tức khi bắt được `argocd.token` |
-| ARGO-12 | **An toàn nội dung và chống rò secret (H-26, H-27, INV-09):** dữ liệu Application và log Pod trả cho agent luôn nằm trong khối `data` không tin cậy; log Pod đi qua `Redactor` trước khi ra UI hoặc agent; token, cookie và mật khẩu không bao giờ xuất hiện trong log, thông điệp lỗi hay metadata |
-| ARGO-13 | **Chống SSRF và rò token qua redirect:** engine chỉ gọi tới `base_url` đã được user cấu hình; khi redirect sang origin khác phải bỏ `Authorization` và `Cookie`; từ chối hạ cấp từ HTTPS xuống HTTP; agent không có quyền tạo, sửa hay xoá profile |
-| ARGO-14 | **Xử lý `argocd.oauthstate` hết hạn (~3 phút):** khi user mở popup đăng nhập quá lâu khiến `/auth/callback` báo `http: named cookie not present`, cửa sổ đăng nhập hiển thị thông báo rõ ràng kèm nút "Tải lại đăng nhập" để nạp lại `<base_url>/auth/login` và cấp cookie state mới |
-| ARGO-15 | **Sign out và xoá profile dọn sạch dấu vết:** main process gọi `clearStorageData` trên partition `persist:argocd:<profile_id>`, đồng thời host xoá token trong RAM, huỷ timer refresh và đóng toàn bộ stream đang mở của profile đó |
-| ARGO-16 | **Mở module không tự bật popup:** mở màn hình ArgoCD không bao giờ tự bật cửa sổ trình duyệt; profile chưa có token chỉ hiện trạng thái kèm nút "Đăng nhập" (nếu đã có phiên đăng nhập trong lần chạy Electron hiện tại thì có thể thử silent refresh ngầm trước) |
+| ARGO-01 | **Một engine host** `internal/argocd` làm chủ mọi kết nối HTTP, stream và log tới ArgoCD và IdP. Renderer không có quyền mạng và không bao giờ gọi trực tiếp tới ArgoCD hay IdP |
+| ARGO-02 | **Electron chỉ đăng nhập, host Go giữ phiên.** Với `sso_browser`, process main của Electron chỉ làm một việc: mở cửa sổ đăng nhập để user tương tác với IdP (kể cả MFA), gom cookie của lần đăng nhập đó, giao cho host **một lần** qua `SubmitSsoSession`, rồi xoá sạch session và huỷ cửa sổ. Token, cookie phiên của IdP, theo dõi `exp`, refresh, sign out, khoá vault đều do host xử lý. Main không giữ token, không nhận event của host, không lên lịch refresh. Renderer không bao giờ thấy token hay cookie |
+| ARGO-03 | **Credential:** mật khẩu (`local`) và API token (`api_token`) là `secret_ref` tới kho secret, chỉ ghi, không bao giờ trả về; response chỉ có cờ `has_secret`. `save_mode` như SSH-03 và DB-09: `FOREVER` (kho secret), `UNTIL_RESTART` (RAM, xoá khi vault khoá và khi thoát), `NEVER` (hỏi mỗi lần qua `ProvideSecret`). Với `sso_browser`, token ArgoCD và cookie IdP **chỉ nằm trong RAM của host**, không bao giờ ghi ra đĩa, xoá khi vault khoá, Sign out, xoá profile hoặc host thoát |
+| ARGO-04 | **Đa profile độc lập** (§5.1). `env_label` bắt buộc, **không có mặc định** (như DB-06): `dev`, `uat`, `stg`, `prod` hoặc nhãn tuỳ biến; nhãn lạ là mọi nhãn khác `dev`, `uat`, `stg` |
+| ARGO-05 | **Một giao diện `TokenProvider` cho bốn chế độ:** `sso_browser` (cookie từ cửa sổ đăng nhập, §4.2), `local` (`POST /api/v1/session`), `api_token` (giai đoạn 1), `oidc_pkce` (giai đoạn 3, khi server có `cliClientID`) |
+| ARGO-06 | **Giao cookie một lần, gắn với một lần đăng nhập.** Main gọi `BeginSsoLogin(profile_id)`; host trả `login_id` ngẫu nhiên 128 bit, dùng một lần, hết hạn sau 10 phút, cùng `login_url` (`base_url` cộng `/auth/login`). Main **không bao giờ** nhận URL từ renderer. `SubmitSsoSession(login_id, cookies, visited_origins)` chỉ được nhận khi `login_id` còn hạn và chưa dùng; host ghép token (ARGO-19), kiểm token bằng `GET /api/v1/session/userinfo` (phải `loggedIn: true`), giữ cookie của các origin trong `visited_origins` (§4.2) và bỏ mọi cookie khác. Hai RPC này chỉ đi qua kênh điều khiển của main (desktop shell ES-13), không có trong allowlist của renderer |
+| ARGO-07 | **Host tự refresh `sso_browser` bằng cookie jar của Go.** Host đọc `exp` của JWT (chỉ để tính hạn, không tin nội dung khác). Trước hạn `min(5 phút, 20% TTL)` hoặc khi gặp `401`, host gọi `GET <base_url>/auth/login` với cookie jar của profile, đi theo redirect qua IdP (cookie phiên IdP còn sống thì IdP trả `code` ngay) về `/auth/callback`, và nhận `argocd.token` mới. Redirect chỉ đi trong `visited_origins`, chỉ `https:`, tối đa 10 bước, timeout 10 giây. IdP trả trang đăng nhập, lỗi hay hết giờ thì profile chuyển `auth_required`, UI hiện nút "Đăng nhập lại", **không tự bật cửa sổ** |
+| ARGO-08 | **`Authorization: Bearer <token>`** cho mọi lời gọi REST và stream tới ArgoCD (đã kiểm trên ArgoCD v3.0.11) |
+| ARGO-09 | **Stream realtime là nguồn cập nhật chính.** `/api/v1/stream/applications` trả **JSON từng dòng** dạng `{"result": …}` hoặc `{"error": …}` (không phải SSE). Mỗi profile đang mở giữ tối đa một stream, nối lại theo exponential backoff có jitter, chuyển sang poll khi reverse proxy cắt stream liên tục, gộp delta 250 ms trước khi đẩy xuống UI |
+| ARGO-10 | **Read model chỉ giữ trường cần dùng.** Snapshot và stream dùng `fields` liệt kê rõ (§6), trong đó health lấy cả khối `items.status.health`, **không** cắt tới `items.status.health.status` vì trên ArgoCD v3.0.11 cách đó trả `health` là `null`. Host chiếu mỗi Application xuống một bản ghi gọn (§6) và giữ ngân sách RAM ở §11 |
+| ARGO-11 | **Giai đoạn 1 chỉ đọc.** Refresh, Sync, Restart cho user thuộc giai đoạn 2, luôn qua hộp xác nhận với `prod` và nhãn lạ. Sync mặc định tắt `prune` và `force`; bật một trong hai cần xác nhận riêng. Tool của agent ở giai đoạn 2 chỉ đọc |
+| ARGO-12 | **Cửa sổ đăng nhập SSO** theo desktop shell ES-13: không preload, sandbox, session trong bộ nhớ riêng cho mỗi lần đăng nhập, chỉ `https:`, chặn `window.open`, tải file và yêu cầu quyền, không bỏ qua lỗi chứng chỉ, tiêu đề cửa sổ hiện origin đang mở do main đặt. `sso_browser` không đi cùng `tls_insecure` (Save từ chối) |
+| ARGO-13 | **An toàn nội dung và chống rò secret (H-26, H-27, INV-09):** dữ liệu Application và log Pod trả cho agent nằm trong khối `data` không tin cậy; log Pod qua `Redactor` trước khi ra UI hay agent. Token SSO và giá trị cookie IdP không nằm trong vault nên host **nạp chúng vào `SecretRedactor`** (KnownValues) khi nhận và gỡ khi xoá. Token, cookie, mật khẩu không bao giờ có trong log, lỗi hay metadata |
+| ARGO-14 | **Chống SSRF và rò token qua redirect:** REST và stream chỉ gọi tới `base_url` của profile; refresh SSO chỉ đi trong `visited_origins`. Redirect đổi origin ngoài các tập đó thì dừng; mọi redirect đổi origin bỏ `Authorization`; cookie chỉ gửi theo domain của nó (cookie jar chuẩn có public suffix list); từ chối hạ `https:` xuống `http:`. Agent không tạo, sửa hay xoá profile |
+| ARGO-15 | **`argocd.oauthstate` hết hạn (~3 phút):** khi callback báo `http: named cookie not present`, cửa sổ đăng nhập hiện thông báo kèm nút "Tải lại đăng nhập" để nạp lại `login_url` và nhận cookie state mới, trong cùng `login_id` nếu còn hạn |
+| ARGO-16 | **Mở module không tự bật cửa sổ.** Profile chưa có phiên chỉ hiện trạng thái kèm nút "Đăng nhập". Host thử refresh ngầm trước nếu còn cookie IdP trong RAM |
+| ARGO-17 | **Đăng nhập lại `local` có giới hạn.** Gặp `401` thì host đăng nhập lại **một lần**; thất bại thì chờ theo backoff, và sau 3 lần thất bại liên tiếp thì dừng ở `auth_required` cho tới khi user bấm "Đăng nhập lại", để không làm ArgoCD khoá tài khoản vì đăng nhập sai liên tục |
+| ARGO-18 | **Phạm vi agent:** tool chỉ thấy profile `global` và profile của đúng workspace của phiên. Màn profile trong registry H-63: trường endpoint là `base_url`, `auth_mode`, `username`; agent đổi một trong số đó thì secret đã lưu bị bỏ khi Save (UIA-14); agent không điền được `env_label`, `tls_insecure`, `save_mode = FOREVER` (UIA-16) |
+| ARGO-19 | **Ghép cookie token bị tách.** ArgoCD có thể tách token dài thành nhiều cookie (`argocd.token`, `argocd.token-1`…, cookie đầu mang số phần). Host (không phải main) ghép lại theo đúng số phần trước khi dùng; thiếu phần thì từ chối `SubmitSsoSession` hoặc coi refresh là thất bại |
 
-## 3. Kết quả spike thực tế (2026-12-16)
+## 3. Kết quả spike (2026-12-16)
 
-Trước khi chốt thiết kế, nhóm đã chạy spike kiểm chứng trực tiếp trên một cụm ArgoCD `v3.0.11` dùng Keycloak OIDC (`<company-argocd>` và `<keycloak-realm>`):
+Spike chạy trên một cụm ArgoCD `v3.0.11` dùng Keycloak OIDC (`<company-argocd>`, `<keycloak-realm>`):
 
-| Hạng mục kiểm tra | Kết quả đo được | Hệ quả cho thiết kế |
+| Hạng mục | Kết quả | Hệ quả |
 | --- | --- | --- |
-| `GET /api/v1/settings` | Có `oidcConfig` (`clientID` web), **không có `cliClientID`** | Không mặc định dùng CLI OIDC |
-| `redirect_uri=http://localhost:8085/auth/callback` tới Keycloak | `HTTP 400 — Invalid parameter: redirect_uri` | Chặn cả `argocd login --sso` lẫn OIDC PKCE localhost trừ khi IdP mở thêm redirect URI → `sso_browser` là đường chính |
-| Bắt cookie `argocd.token` qua Electron `BrowserWindow` | Thành công ngay sau callback; cookie là `HttpOnly`, `Secure`; JWT TTL **240 phút (4 tiếng)** | ARGO-02, ARGO-06 (refresh trước hạn 5 phút) |
-| `GET /api/v1/applications` với `Authorization: Bearer <token>` | **HTTP 200**, đọc đủ **776 apps**; phát hiện `fields=...items.status.health.status` làm `health` trả `null` | ARGO-07, ARGO-09 |
-| `GET /api/v1/stream/applications` với `Authorization: Bearer <token>` | **HTTP 200**, nhận event đầu tiên (`11,947 bytes`) ngay lập tức | ARGO-08 |
-| In-process silent refresh (xoá `argocd.token`, mở `BrowserWindow` ẩn tới `/auth/login` trong cùng phiên Electron) | Tự động lấy lại `argocd.token` mới sau **150 ms** không cần nhập lại mật khẩu | ARGO-06 |
-| Cross-process silent refresh (mở lại tiến trình Electron mới) | `KEYCLOAK_IDENTITY` của realm là **session cookie** (`session: true`, `expiresAt: null`) nên bị Chromium xoá khi đóng app → timeout về trang login | ARGO-06, ARGO-16: không hứa tự đăng nhập lại qua lần khởi động lại app; chỉ silent refresh trong cùng phiên chạy |
-| Để form đăng nhập quá ~3 phút | Callback trả `http: named cookie not present` do `argocd.oauthstate` hết hạn | ARGO-14 |
+| `GET /api/v1/settings` | Có `oidcConfig` (`clientID` web), **không có `cliClientID`** | Không mặc định dùng OIDC của CLI |
+| `redirect_uri=http://localhost:8085/auth/callback` tới Keycloak | `HTTP 400 — Invalid parameter: redirect_uri` | Chặn cả `argocd login --sso` lẫn PKCE qua localhost nếu IdP không mở thêm redirect URI, nên `sso_browser` là đường chính |
+| Bắt `argocd.token` qua cửa sổ Electron | Thành công ngay sau callback; cookie `HttpOnly`, `Secure`; TTL của JWT **240 phút** (cấu hình của realm này, không phải mặc định) | ARGO-02, ARGO-07 |
+| `GET /api/v1/applications` với Bearer | **HTTP 200**, **776 apps**; `fields=...items.status.health.status` làm `health` thành `null` | ARGO-08, ARGO-10 |
+| `GET /api/v1/stream/applications` với Bearer | **HTTP 200**, event đầu (khoảng 12 KB một app) tới ngay | ARGO-09, ARGO-10 |
+| Refresh trong cùng lần chạy (xoá `argocd.token`, nạp lại `/auth/login` với cookie IdP còn sống) | Có `argocd.token` mới sau **150 ms**, không nhập lại mật khẩu | ARGO-07 |
+| Mở lại app | `KEYCLOAK_IDENTITY` là **session cookie** nên mất khi tắt app | ARGO-03, ARGO-16: không hứa đăng nhập lại qua lần khởi động; giữ cookie trên đĩa không được gì |
+| Để form đăng nhập quá ~3 phút | Callback báo `http: named cookie not present` do `argocd.oauthstate` hết hạn | ARGO-15 |
+
+**Chưa kiểm, phải đạt trước khi đóng giai đoạn 1:** spike chỉ kiểm refresh bằng một cửa sổ Electron ẩn, còn từ v0.2 refresh chạy bằng cookie jar của Go (ARGO-07). Cả hai đều chỉ đi theo redirect HTTP khi IdP còn phiên, nhưng cần chạy lại trên server thật (ARGO-E04b). Nếu IdP cần JavaScript cho bước tự đăng nhập, refresh thất bại và user đăng nhập lại mỗi lần token hết hạn; thiết kế vẫn đúng, chỉ kém tiện. Spike cũng cần ghi **SSO Session Idle** của realm: nếu ngắn hơn TTL của token thì phiên IdP chết trước khi tới giờ refresh.
 
 ## 4. Kiến trúc và luồng xác thực
 
@@ -62,191 +67,225 @@ Trước khi chốt thiết kế, nhóm đã chạy spike kiểm chứng trực 
 
 | Thành phần | Trách nhiệm |
 | --- | --- |
-| `ProfileStore` | Lưu và đọc danh sách profile trong app state (không chứa secret, chỉ `secret_ref`) |
-| `TokenManager` | Quản lý vòng đời token theo `profile_id` qua giao diện `TokenProvider` (`sso_browser`, `local`, `api_token`), theo dõi `exp`, phát yêu cầu silent refresh, xử lý `401` |
-| `Client` | HTTP client tới ArgoCD REST API (`/api/v1/settings`, `/api/v1/session`, `/api/v1/applications`, `/resource-tree`), kiểm tra TLS, chống redirect hạ cấp/rò header |
-| `Watcher` | Duy trì tối đa 1 stream `/api/v1/stream/applications` cho mỗi profile đang hoạt động, cập nhật read model trong RAM, gom batch delta theo chu kỳ 250 ms |
-| `LogStreamer` | Stream log Pod `/api/v1/applications/{name}/pods/{pod}/logs?follow=true`, giới hạn số stream đồng thời, đẩy qua `Redactor` |
-| `Redactor` | Che giá trị bí mật (token ArgoCD, mật khẩu, chuỗi khớp secret trong vault) trước khi log hoặc trả dữ liệu về UI/agent |
+| `ProfileStore` | Lưu profile trong SQL store, seal như SSH và Database; chỉ có `secret_ref`, không có secret |
+| `SessionManager` | Giữ phiên theo `profile_id` qua `TokenProvider`: token trong RAM, cookie jar của IdP (`sso_browser`), `exp`, lịch refresh, xử lý `401`, `login_id` đang chờ |
+| `SsoRefresher` | Chạy refresh của ARGO-07 trên cookie jar, kiểm origin của từng bước redirect, ghép token (ARGO-19) |
+| `Client` | HTTP client tới REST API (`/api/v1/settings`, `/api/version`, `/api/v1/session`, `/api/v1/session/userinfo`, `/api/v1/applications`, `/resource-tree`); kiểm TLS, chặn redirect hạ cấp hay rò header |
+| `Watcher` | Tối đa một stream `/api/v1/stream/applications` mỗi profile đang mở; cập nhật read model, gộp delta 250 ms |
+| `LogStreamer` | Stream log Pod, giới hạn số stream đồng thời, đẩy qua `Redactor` |
+| `Redactor` | Che token, mật khẩu, cookie và giá trị khớp `SecretRedactor` trước khi log hay trả dữ liệu |
 
-### 4.2 Luồng `sso_browser` và in-process silent refresh
+### 4.2 Luồng `sso_browser`
 
 ```mermaid
 sequenceDiagram
-    participant UI as Renderer (UI)
-    participant Main as Electron Main Process
+    participant UI as Renderer
+    participant Main as Electron main
+    participant Link as hostlink
     participant Host as fugue serve (internal/argocd)
-    participant Argo as ArgoCD Server
-    participant IdP as Keycloak (IdP)
+    participant Argo as ArgoCD
+    participant IdP as IdP (Keycloak)
 
-    UI->>Main: Bam Dang nhap (profile_id)
-    Main->>Argo: BrowserWindow (partition persist:argocd:<id>) -> GET /auth/login
-    Argo-->>Main: 303 + cookie argocd.oauthstate -> redirect IdP
-    Main->>IdP: User dang nhap (ke ca MFA/OTP)
-    IdP-->>Argo: 302 /auth/callback?code=...
-    Argo-->>Main: Set-Cookie argocd.token (HttpOnly, TTL 240m)
-    Note over Main: Bat argocd.token, dong popup ngay
-    Main->>Host: RPC SubmitSsoToken(profile_id, token)
-    Host->>Argo: GET /api/v1/stream/applications (Authorization: Bearer)
-    Host-->>UI: Topic argocd: status=connected + danh sach service
+    UI->>Main: preload: đăng nhập profile_id
+    Main->>Link: kênh điều khiển: BeginSsoLogin(profile_id)
+    Link->>Host: BeginSsoLogin
+    Host-->>Main: login_id, login_url
+    Main->>Argo: cửa sổ đăng nhập (session trong bộ nhớ) GET /auth/login
+    Argo-->>Main: 303 + argocd.oauthstate, chuyển tới IdP
+    Main->>IdP: user đăng nhập (kể cả MFA)
+    IdP-->>Main: 302 /auth/callback?code=...
+    Main->>Argo: GET /auth/callback
+    Argo-->>Main: Set-Cookie argocd.token
+    Note over Main: gom cookie và visited_origins, huỷ cửa sổ, xoá session
+    Main->>Link: SubmitSsoSession(login_id, cookies, visited_origins)
+    Link->>Host: SubmitSsoSession
+    Host->>Argo: GET /api/v1/session/userinfo (Bearer)
+    Host->>Argo: GET /api/v1/stream/applications (Bearer)
+    Host-->>UI: topic argocd: connected + danh sách service
 
-    Note over Host: Truoc han exp 5 phut hoac gap 401
-    Host-->>Main: Event SilentRefreshRequested(profile_id)
-    Main->>Argo: Hidden BrowserWindow (show:false) -> GET /auth/login
-    alt Session Keycloak con trong phien Electron
-        IdP-->>Argo: Redirect tu dong (~150ms)
-        Argo-->>Main: Set-Cookie argocd.token moi
-        Main->>Host: RPC SubmitSsoToken(profile_id, new_token)
-        Host-->>UI: Tiep tuc stream im lang
-    else Session Keycloak het han hoac timeout 10s
-        Main->>Host: Bao refresh that bai
-        Host-->>UI: status=auth_required (hien nut Dang nhap lai)
+    Note over Host: trước hạn hoặc gặp 401: refresh trong Go
+    Host->>Argo: GET /auth/login (cookie jar)
+    Argo-->>Host: 303 tới IdP
+    Host->>IdP: GET authorize (cookie phiên IdP)
+    alt IdP còn phiên
+        IdP-->>Host: 302 /auth/callback?code=...
+        Host->>Argo: GET /auth/callback
+        Argo-->>Host: Set-Cookie argocd.token mới
+        Host-->>UI: stream tiếp tục
+    else IdP hết phiên, lỗi hoặc quá 10 giây
+        Host-->>UI: auth_required (nút Đăng nhập lại)
     end
 ```
 
+- **Main gom gì:** session của cửa sổ chỉ sống cho một lần đăng nhập, nên mọi cookie trong đó thuộc lần này. Main ghi `visited_origins` là các origin `https:` mà cửa sổ đã điều hướng tới (tối đa 4, luôn gồm origin của `base_url`), gửi cookie thuộc các origin đó và bỏ phần còn lại. Main **không** đọc, ghép hay kiểm token; việc đó thuộc host.
+- **Sau khi giao:** main gọi `clearStorageData` trên session, huỷ cửa sổ và bỏ tham chiếu tới cookie. Không có gì của phiên còn lại trong Electron.
+- **Sign out:** chỉ host làm: xoá token và cookie jar trong RAM, huỷ lịch refresh, đóng mọi stream của profile, gỡ giá trị khỏi `SecretRedactor`. Phiên phía IdP vẫn sống như khi user đóng tab trình duyệt; Fugue không gọi logout của IdP.
+
 ### 4.3 Luồng `local` và `api_token`
 
-- **`local`:** User nhập `username` và `password` một lần; `password` được lưu trong kho secret và profile chỉ giữ `secret_ref`. Khi kết nối hoặc khi token trả về `401`, `TokenManager` tự mở niêm phong mật khẩu trong host, gọi `POST <base_url>/api/v1/session` để lấy JWT mới và cập nhật ngay vào RAM.
-- **`api_token`:** Token tạo sẵn từ ArgoCD được lưu trong kho secret; host đọc khi vault mở và gắn vào header `Authorization: Bearer <token>`.
+- **`local`:** user nhập `username` và mật khẩu trong form profile; mật khẩu đi vào `SaveProfile` dưới dạng `redact.Secret` và được giữ theo `save_mode`. Khi kết nối hoặc gặp `401` (ARGO-17), host mở niêm phong mật khẩu, gọi `POST <base_url>/api/v1/session` và giữ JWT trong RAM.
+- **`api_token`:** token tạo sẵn trên ArgoCD, giữ theo `save_mode` như trên; host gắn vào `Authorization: Bearer`.
 
-## 5. Mô hình dữ liệu Profile và trạng thái phiên
+## 5. Mô hình dữ liệu và trạng thái phiên
 
 ### 5.1 Profile
 
-| Trường | Kiểu & ghi chú |
+| Trường | Ghi chú |
 | --- | --- |
-| `id` | UUID ổn định do host sinh khi tạo profile |
-| `name` | Tên hiển thị (ví dụ `Company Nonprod`, `Outsource Staging`) |
-| `base_url` | Origin HTTPS (hoặc HTTP chỉ cho loopback/nội bộ khi user chấp nhận cảnh báo) |
-| `auth_mode` | `sso_browser` \| `local` \| `api_token` \| `oidc_pkce` (giai đoạn 3) |
-| `env_label` | Nhãn môi trường bắt buộc (`dev`, `uat`, `stg`, `prod`, hoặc nhãn tuỳ biến) |
-| `username` | Bắt buộc với `local` (không phải secret) |
-| `secret_ref` | Tên secret trong kho secret (bắt buộc với `local` và `api_token`; rỗng với `sso_browser`) |
-| `tls_insecure` | Mặc định `false`; bật theo từng profile kèm biểu ngữ cảnh báo cố định trên UI |
-| `default_projects` | Danh sách project lọc mặc định khi mở profile (tuỳ chọn) |
-| `workspace_scope` | `global` hoặc gắn với `workspace_id` cụ thể |
+| `id` | ULID từ cổng ID được inject |
+| `name` | Tối đa 100 rune, ký tự in được, duy nhất trong scope; ví dụ `Company Nonprod` |
+| `base_url` | Origin `https:`; `http:` chỉ khi host là literal loopback (`127.0.0.1`, `::1`, `localhost`) và user chấp nhận cảnh báo. Không có path, query, userinfo |
+| `auth_mode` | `sso_browser`, `local`, `api_token`; `oidc_pkce` ở giai đoạn 3 |
+| `env_label` | Bắt buộc, không có mặc định (ARGO-04) |
+| `username` | Bắt buộc với `local`, không phải secret |
+| `secret_ref`, `save_mode` | Bắt buộc với `local` và `api_token`; rỗng với `sso_browser`. Response chỉ có `has_secret` (ARGO-03) |
+| `tls_insecure` | Mặc định `false`; không được bật cùng `sso_browser` (ARGO-12); bật thì UI có biểu ngữ đỏ cố định |
+| `default_projects` | Project lọc mặc định, tuỳ chọn |
+| `scope` | Global, hoặc Workspace kèm `workspace_id` |
 
-### 5.2 Trạng thái phiên của từng profile
+Đổi `base_url`, `auth_mode` hay `username` của một profile có sẵn thì phiên đang có bị huỷ; đổi do agent điền thì secret đã lưu còn bị bỏ (ARGO-18).
 
-`disconnected` → `authenticating` → `connected` ↔ `refreshing` → `auth_required` / `error`.
+### 5.2 Trạng thái phiên
 
-- Khi vault khoá: mọi token trong RAM bị xoá, các stream đóng ngay, profile chuyển về `disconnected` (với `local`/`api_token`) hoặc `auth_required` (với `sso_browser`), UI hiển thị rõ lý do cần mở khoá vault hoặc đăng nhập lại.
+`disconnected` → `authenticating` → `connected` ↔ `refreshing` → `auth_required` hoặc `error`.
 
-## 6. Đồng bộ danh sách service, Resource tree và Log Pod
+- Vault khoá: host xoá mọi token, cookie jar và mật khẩu `UNTIL_RESTART` trong RAM, đóng stream; profile về `disconnected` (`local`, `api_token`) hoặc `auth_required` (`sso_browser`); danh sách profile vẫn đọc được ở dạng metadata.
 
-1. **Snapshot ban đầu:** khi profile chuyển sang `connected`, `Watcher` gọi `GET /api/v1/applications` (không dùng tham số cắt `fields=...status.health.status` để tránh lỗi mất `health` trên ArgoCD v3). Nếu có `resourceVersion`, truyền vào stream để tránh đọc trùng.
-2. **Cập nhật realtime:** mở `GET /api/v1/stream/applications` với header `Authorization: Bearer <token>`. Mỗi dòng JSON (`ADDED`, `MODIFIED`, `DELETED`) cập nhật read model trong RAM của host, gom delta mỗi **250 ms** rồi phát qua topic `argocd` của Host API.
-3. **Chi tiết & Resource tree:** chỉ gọi theo nhu cầu khi user mở một service: `GET /api/v1/applications/{name}` và `GET /api/v1/applications/{name}/resource-tree`.
-4. **Log Pod:** gọi `GET /api/v1/applications/{name}/pods/{pod}/logs?follow=true&tailLines=500` (có thể chọn container, `previous=true`), stream qua `LogStreamer` → `Redactor` → UI.
+## 6. Danh sách service, resource tree và log Pod
 
-## 7. Contract Host API (`proto/fugue/argocd/v1`, `ArgoCdService`)
+1. **Snapshot:** khi profile sang `connected`, `Watcher` gọi `GET /api/v1/applications` với `fields` liệt kê rõ: `metadata.resourceVersion`, `items.metadata.name`, `items.metadata.namespace`, `items.spec.project`, `items.spec.destination`, `items.status.sync`, `items.status.health`, `items.status.operationState.phase`, `items.status.operationState.message`, `items.status.summary`. ARGO-E06 khoá danh sách này với server thật. Có `resourceVersion` thì truyền vào stream để không đọc trùng.
+2. **Read model:** mỗi Application chiếu xuống bản ghi gọn: tên, namespace, project, đích, sync status và revision, health status và message, phase và message của operation gần nhất, image trong summary. Không giữ `status.resources`, `history` hay manifest.
+3. **Realtime:** `GET /api/v1/stream/applications` với Bearer; mỗi dòng (`ADDED`, `MODIFIED`, `DELETED`) cập nhật read model, gộp delta 250 ms rồi phát qua topic `argocd`.
+4. **Chi tiết và resource tree:** chỉ gọi khi user mở một service: `GET /api/v1/applications/{name}` và `GET /api/v1/applications/{name}/resource-tree`; không giữ vào read model.
+5. **Log Pod:** `GET /api/v1/applications/{name}/pods/{pod}/logs?follow=true&tailLines=500` (chọn container, `previous=true`), qua `LogStreamer` → `Redactor` → UI.
 
-Phục vụ principal `local` (desktop shell / renderer); tool của agent đi qua `fugue mcp-bridge` (§8).
+## 7. Host API `ArgoCdService`
+
+Proto `proto/fugue/argocd/v1`, service `ArgoCdService`, chỉ cho principal `local`; principal `session` bị từ chối. Tool của agent đi qua `fugue mcp-bridge` (§8). Mỗi RPC của renderer phải có trong `desktop/src/shared/allowlist.ts` kèm giới hạn byte; hai RPC của main **không bao giờ** có trong đó.
 
 | RPC | Ai gọi | Việc |
 | --- | --- | --- |
-| `ListProfiles`, `SaveProfile`, `DeleteProfile` | Renderer (`local`) | Quản lý danh sách profile ArgoCD (không nhận/trả raw secret) |
-| `ProbeServer` | Renderer (`local`) | Gọi `/api/v1/settings` và `/api/version` để gợi ý `auth_mode` (`sso_browser` vs `local`) khi tạo profile |
-| `LoginLocal` | Renderer (`local`) | Kích hoạt đăng nhập `local` / `api_token` bằng `secret_ref` trong kho secret |
-| `SubmitSsoToken` | **Chỉ Electron main process** (`local`) | Nạp `argocd.token` vừa bắt được từ `BrowserWindow` vào RAM của `TokenManager`; **renderer và agent không gọi được** |
-| `SignOut` | Renderer / Main | Xoá token RAM, đóng stream của profile và yêu cầu main process dọn partition cookie |
-| `GetAuthStatus` | Renderer (`local`) | Trả trạng thái phiên, `exp` của token, lỗi sạch (nếu có) |
-| `ListApplications` | Renderer (`local`) | Đọc snapshot danh sách service đã lọc/phân trang từ read model của host |
-| `WatchApplications` | Renderer (`local`) | Server-streaming nhận batch delta (250 ms) của danh sách service |
-| `GetApplication`, `GetResourceTree` | Renderer (`local`) | Lấy chi tiết Application và cây tài nguyên |
-| `StreamPodLogs` | Renderer (`local`) | Server-streaming log Pod đã qua `Redactor` |
-| `RefreshApplication`, `SyncApplication` | Renderer (`local`, **GĐ 2**) | Thao tác ghi nhẹ của user, đòi hỏi xác nhận theo `env_label` |
+| `ListProfiles`, `GetProfile` | Renderer | Danh sách và chi tiết; chỉ `has_secret`; vault khoá thì chỉ `id`, `name`, `env_label`, scope |
+| `SaveProfile` | Renderer | Tạo hoặc sửa; kèm `redact.Secret` tuỳ chọn và cờ `clear_secret`; kiểm §5.1 |
+| `DeleteProfile` | Renderer | Xoá profile, secret của nó và phiên trong RAM |
+| `ProvideSecret` | Renderer | Mật khẩu hoặc token cho `save_mode = NEVER` |
+| `ProbeServer` | Renderer | Gọi `/api/v1/settings` và `/api/version` để gợi ý `auth_mode` khi tạo profile |
+| `Connect` | Renderer | Kết nối profile `local` hoặc `api_token` |
+| `BeginSsoLogin` | **Chỉ main** (kênh điều khiển, ES-13) | Tạo `login_id` và trả `login_url` (ARGO-06) |
+| `SubmitSsoSession` | **Chỉ main** (kênh điều khiển, ES-13) | Giao cookie của lần đăng nhập; host ghép và kiểm token (ARGO-06, ARGO-19) |
+| `SignOut` | Renderer | Host xoá phiên của profile (§4.2) |
+| `GetAuthStatus` | Renderer | Trạng thái phiên, `exp`, mã lỗi sạch |
+| `ListApplications` | Renderer | Snapshot đã lọc và phân trang từ read model |
+| `WatchApplications` | Renderer | Server-streaming delta 250 ms |
+| `GetApplication`, `GetResourceTree` | Renderer | Chi tiết và cây tài nguyên |
+| `StreamPodLogs` | Renderer | Server-streaming log đã qua `Redactor` |
+| `RefreshApplication`, `SyncApplication`, `RunResourceAction` | Renderer, **giai đoạn 2** | Refresh; Sync (ARGO-11); `RunResourceAction` chỉ cho action `restart` của ArgoCD trên Deployment, StatefulSet, DaemonSet. Xác nhận theo `env_label` |
 
-Sự kiện vòng đời xác thực (ví dụ `SilentRefreshRequested`, `AuthStateChanged`) đi qua luồng sự kiện `argocd` trên Host API để Electron main process lắng nghe và điều phối `BrowserWindow`.
+Topic `argocd` chỉ mang trạng thái phiên và delta của danh sách cho renderer; không có event nào cho main.
 
 ## 8. Tool MCP cho agent (giai đoạn 2)
 
-Tất cả tool dưới đây thuộc nhóm **chỉ đọc** và trả dữ liệu qua khung `data` không tin cậy theo H-26:
+Phục vụ qua `fugue mcp-bridge` theo VR-13, tên đầy đủ `mcp__fugue__fugue_argo_*`. Tất cả **chỉ đọc**, trả dữ liệu trong khối `data` không tin cậy (H-26), chỉ thấy profile theo ARGO-18.
 
-| Tool | Quyền & hành vi |
+| Tool | Hành vi |
 | --- | --- |
-| `fugue_argo_list_profiles` | Liệt kê tên, `id`, `env_label`, trạng thái phiên của các profile đang kết nối (không trả URL nội bộ ngoài phạm vi, không trả credential) |
-| `fugue_argo_list_apps` | Lọc theo `profile_id`, `project`, `sync`, `health`, `search`; giới hạn tối đa 200 mục mỗi lần trả |
-| `fugue_argo_get_app` | Chi tiết trạng thái sync, health, message lỗi và operation gần nhất của 1 service |
-| `fugue_argo_resource_tree` | Danh sách resource và trạng thái từng resource (Pod, Deployment, Ingress...) |
-| `fugue_argo_pod_logs` | Đọc `tailLines` (mặc định 100, tối đa 300 dòng, cắt trần **32 KiB**) qua `Redactor` để chẩn đoán lỗi |
+| `fugue_argo_list_profiles` | Tên, `id`, `env_label`, trạng thái phiên; không có `base_url` hay credential |
+| `fugue_argo_list_apps` | Lọc theo `profile_id`, `project`, `sync`, `health`, `search`; tối đa 200 mục |
+| `fugue_argo_get_app` | Sync, health, message lỗi và operation gần nhất của một service |
+| `fugue_argo_resource_tree` | Resource và trạng thái từng resource |
+| `fugue_argo_pod_logs` | `tailLines` mặc định 100, tối đa 300 dòng và **32 KiB**, không `follow`, đã qua `Redactor` |
 
-Agent **không có** tool thêm/sửa/xoá profile, không gọi được `SubmitSsoToken`, và không có tool Sync/Delete/Rollback trong v1.
+Agent **không có** tool tạo, sửa, xoá profile, không gọi được `BeginSsoLogin` hay `SubmitSsoSession`, và không có tool Sync, Delete, Rollback, Restart.
 
 ## 9. UX trên desktop app
 
-- **Rail & Sidebar:** biểu tượng ArgoCD trên rail trái; sidebar liệt kê các profile kèm chấm trạng thái (`xanh` đang nối, `vàng` cần đăng nhập lại, `xám` ngắt) và bộ lọc nhanh (`Project`, `Sync`, `Health`, tìm kiếm theo tên).
-- **Bảng service chính:** dùng `DataGrid` ảo hoá (virtualized) của UI kit (H-51) để cuộn mượt với 700–2.000+ service; cột gồm Tên service, Project, Sync Status, Health Status, Revision/Message.
-- **Chi tiết & Log Pod:** chọn 1 service mở pane/drawer bên phải với 2 tab: `Resource Tree` (hiện các resource bị `Degraded`/`Progressing` nổi bật lên đầu) và `Pod Logs` (chọn Pod/container, nút Pause/Resume/Copy/Clear).
-- **Biểu ngữ ngữ cảnh:** luôn hiện chip `env_label` (màu cảnh báo nổi bật với `prod`), biểu ngữ đỏ cố định nếu profile bật `tls_insecure`, và thanh hành động "Đăng nhập lại" khi `auth_required` — không bao giờ tự bật popup che màn hình làm việc.
+- **Rail và sidebar:** biểu tượng ArgoCD trên rail trái; sidebar liệt kê profile kèm chấm trạng thái (xanh: đang nối, vàng: cần đăng nhập lại, xám: ngắt) và bộ lọc nhanh `Project`, `Sync`, `Health`, tên.
+- **Bảng service:** `DataGrid` ảo hoá của UI kit (H-51) cho 700 tới hơn 2.000 service; cột Tên, Project, Sync, Health, Revision hoặc Message.
+- **Chi tiết và log Pod:** chọn một service mở pane bên phải với hai tab: `Resource Tree` (resource `Degraded` hay `Progressing` lên đầu) và `Pod Logs` (chọn Pod và container; Pause, Resume, Copy, Clear).
+- **Ngữ cảnh:** luôn hiện chip `env_label` (màu cảnh báo với `prod`); biểu ngữ đỏ cố định khi `tls_insecure`; thanh "Đăng nhập lại" khi `auth_required`. Không bao giờ tự bật cửa sổ che màn hình làm việc.
+- **Cửa sổ đăng nhập:** tiêu đề là "Đăng nhập ArgoCD" kèm origin đang mở, do main đặt (ES-13), để user thấy mình đang gõ mật khẩu vào đâu.
 
 ## 10. Mối đe doạ và giảm thiểu
 
 | Mối đe doạ | Giảm thiểu |
 | --- | --- |
-| Token `argocd.token` hay cookie Keycloak rò sang renderer hoặc bị XSS trong renderer đọc | Cookie nằm trong `BrowserWindow` tách riêng ở main process (`HttpOnly`, `sandbox: true`), gửi thẳng tới host qua RPC nội bộ; renderer chỉ nhận trạng thái và read model (ARGO-02, ARGO-11) |
-| Trang web lạ hoặc popup độc mở trong cửa sổ đăng nhập SSO | Khoá `nodeIntegration: false`, `contextIsolation: true`, `sandbox: true`; chặn `window.open`; partition riêng theo `profile_id`; đóng ngay khi nhận `argocd.token` |
-| Token hoặc mật khẩu rò qua log Pod, thông điệp lỗi hay crash report | Mọi dữ liệu log và lỗi đi qua `Redactor`; `Authorization` và `Set-Cookie` bị loại khỏi log; tuân thủ INV-09 |
-| Prompt injection từ tên resource, annotation hay log Pod tấn công agent | Dữ liệu trả cho agent bọc trong khối `data` không tin cậy (H-26); agent chỉ có tool đọc ở giai đoạn 2 |
-| Redirect độc đánh cắp `Authorization: Bearer <token>` | Đổi origin trong redirect bỏ `Authorization` và `Cookie`; từ chối HTTPS xuống HTTP; agent không sửa được `base_url` (ARGO-13) |
-| Tắt kiểm TLS để nghe lén | Mặc định bật (`tls_insecure: false`); khi user bật phải có biểu ngữ cảnh báo đỏ cố định |
-| Dữ liệu phiên SSO còn sót sau khi người dùng Sign out | Main process gọi `clearStorageData` trên partition `persist:argocd:<profile_id>` và host xoá token RAM (ARGO-15) |
+| Token hay cookie IdP rò sang renderer, hoặc XSS trong renderer đọc được | Cookie chỉ nằm trong session của cửa sổ đăng nhập rồi đi thẳng tới host qua kênh điều khiển; renderer chỉ nhận trạng thái và read model (ARGO-02) |
+| Renderer bị chiếm gọi `SubmitSsoSession` để nạp token lạ, hoặc ép main mở URL lạ | Hai RPC của main không có trong allowlist của renderer; `SubmitSsoSession` cần `login_id` một lần do host cấp; `login_url` do host trả, không lấy từ renderer (ARGO-06, ES-13) |
+| Token hay cookie còn trên đĩa sau khi đăng nhập | Session của cửa sổ chỉ trong bộ nhớ và bị xoá sau khi giao; host chỉ giữ trong RAM (ARGO-03) |
+| Trang lạ hay popup trong cửa sổ đăng nhập; trang giả IdP | Không preload, sandbox, chặn `window.open`, tải file, yêu cầu quyền; không bỏ qua lỗi chứng chỉ; tiêu đề hiện origin thật (ARGO-12, ES-13) |
+| Refresh trong Go bị redirect sang host lạ để lấy cookie | Redirect chỉ trong `visited_origins`, chỉ `https:`, tối đa 10 bước; cookie jar gửi cookie theo domain (ARGO-07, ARGO-14) |
+| Token hay mật khẩu rò qua log Pod, lỗi, crash report | `Redactor`, token và cookie nạp vào `SecretRedactor`; bỏ `Authorization`, `Cookie`, `Set-Cookie` khỏi log (ARGO-13, INV-09) |
+| Prompt injection qua tên resource, annotation, log Pod | Khối `data` không tin cậy (H-26); agent chỉ có tool đọc |
+| Agent điền sẵn `base_url` lạ để user gõ mật khẩu vào đó | Đổi trường endpoint do agent điền thì bỏ secret đã lưu và bảng đối chiếu hiện rõ (UIA-14); agent không điền `env_label`, `tls_insecure` (ARGO-18) |
+| Đăng nhập lại liên tục làm khoá tài khoản `local` | Một lần mỗi `401`, backoff, dừng sau 3 lần (ARGO-17) |
+| Tắt kiểm TLS để nghe lén | Mặc định bật; `tls_insecure` có biểu ngữ đỏ và không đi với `sso_browser` |
+
+Rủi ro còn lại: cookie phiên IdP trong RAM của host cho phép đăng nhập lại ArgoCD tới khi phiên IdP hết hạn. Process cùng user đọc được bộ nhớ của host thì cũng đọc được vault đang mở, nên ranh giới không đổi so với các module khác.
 
 ## 11. Giới hạn mặc định
 
 | Giới hạn | Giá trị |
 | --- | --- |
-| Timeout HTTP request thường | 15 giây |
-| Timeout silent refresh ẩn (`sso_browser`) | 10 giây |
-| Thời điểm kích hoạt silent refresh trước hạn JWT | 5 phút trước `exp` |
-| Số stream `/api/v1/stream/applications` đồng thời | 1 mỗi profile đang mở (tối đa 5 profile chạy nền) |
-| Chu kỳ gom batch delta gửi xuống UI | 250 ms |
-| Số service tối đa giữ trong read model mỗi profile | 5.000 apps |
-| Số stream log Pod đồng thời | 4 mỗi workspace |
-| Bộ đệm xem trước log Pod trên UI | 5.000 dòng hoặc 5 MiB (FIFO) |
-| Dữ liệu log trả về cho agent mỗi lần gọi | 300 dòng hoặc 32 KiB đã redact |
+| Timeout HTTP thường | 15 giây |
+| Hạn của `login_id` | 10 phút, dùng một lần |
+| Cookie trong một `SubmitSsoSession` | Tối đa 64 cookie và 64 KiB; `visited_origins` tối đa 4 |
+| Refresh SSO | Trước hạn `min(5 phút, 20% TTL)`; timeout 10 giây; tối đa 10 redirect |
+| Stream danh sách | 1 mỗi profile đang mở; tối đa 5 profile chạy nền |
+| Gộp delta | 250 ms |
+| Read model | Tối đa 5.000 app và **32 MiB** mỗi profile; tổng mọi profile **128 MiB**. Vượt thì dừng nhận app mới, báo trên UI |
+| Stream log Pod đồng thời | 4 cho cả app |
+| Bộ đệm log trên UI | 5.000 dòng hoặc 5 MiB (FIFO) |
+| Log trả về agent | 300 dòng hoặc 32 KiB đã redact |
+| Đăng nhập lại `local` | 1 lần mỗi `401`; dừng sau 3 lần thất bại liên tiếp |
 
 ## 12. Lỗi và trường hợp biên
 
 | Trường hợp | Hành vi |
 | --- | --- |
-| `argocd.oauthstate` hết hạn (~3 phút) trả `http: named cookie not present` | Hiện nút "Tải lại đăng nhập" trong cửa sổ SSO để nạp lại `/auth/login` (ARGO-14) |
-| `401` khi đang mở stream `/api/v1/stream/applications` | `local` tự re-login bằng `secret_ref`; `sso_browser` thử silent refresh ẩn 1 lần; thất bại thì chuyển `auth_required` |
-| App vừa khởi động lại sau khi tắt hẳn (`KEYCLOAK_IDENTITY` là session cookie bị mất) | Profile `sso_browser` ở trạng thái `auth_required` kèm nút "Đăng nhập", không tự bật popup (ARGO-06, ARGO-16) |
-| Reverse proxy công ty cắt kết nối SSE sau 60 giây | `Watcher` tự nối lại có jitter backoff; nếu đứt liên tục < 30 giây quá 3 lần thì tự chuyển sang fallback poll mỗi 15 giây và báo chỉ báo nhẹ |
-| Cluster lớn (700–2.000+ apps) cập nhật dồn dập khi deploy | Debounce 250 ms ở `Watcher` + `DataGrid` ảo hoá ở UI để không nghẽn renderer |
-| Vault bị khoá | Xoá mọi token trong RAM, đóng stream ngay, giữ danh sách profile chỉ đọc |
-| Lỗi TLS / self-signed cert | Trả lỗi có mã pha TLS sạch kèm gợi ý kiểm tra CA hoặc tuỳ chọn `tls_insecure` cho profile |
+| `argocd.oauthstate` hết hạn | Cửa sổ hiện nút "Tải lại đăng nhập" (ARGO-15) |
+| `401` trên stream | `local`: đăng nhập lại theo ARGO-17; `sso_browser`: refresh trong Go một lần; thất bại thì `auth_required` |
+| App vừa khởi động lại | Cookie phiên IdP đã mất cùng host; profile `sso_browser` ở `auth_required` kèm nút "Đăng nhập", không tự bật cửa sổ |
+| IdP cần JavaScript cho bước tự đăng nhập, hoặc SSO Session Idle ngắn hơn TTL | Refresh thất bại, `auth_required`; user đăng nhập lại mỗi lần token hết hạn (§3) |
+| Token bị tách nhiều cookie, thiếu phần | Từ chối `SubmitSsoSession` với `argocd.token_incomplete`; refresh coi như thất bại (ARGO-19) |
+| Reverse proxy cắt stream sau 60 giây | Nối lại có jitter; đứt dưới 30 giây quá 3 lần liên tiếp thì chuyển poll mỗi 15 giây, báo nhẹ trên UI |
+| Cluster lớn cập nhật dồn khi deploy | Gộp 250 ms ở `Watcher`, `DataGrid` ảo hoá ở UI |
+| Vault khoá | §5.2 |
+| Lỗi TLS hoặc chứng chỉ tự ký | Lỗi có mã `tls_failed` kèm gợi ý kiểm CA; với `local` và `api_token` có thể bật `tls_insecure`; với `sso_browser` chứng chỉ phải được kho tin cậy của hệ điều hành chấp nhận |
 
 ## 13. Giai đoạn giao
 
 | GĐ | Nội dung | Điều kiện hoàn thành |
 | --- | --- | --- |
-| 1 | Engine `internal/argocd`, lưu profile, `local` + `api_token` + `sso_browser` (Electron popup + in-process silent refresh), `Watcher` realtime + fallback poll, `GetApplication`, `GetResourceTree`, `StreamPodLogs`, UI danh sách service + resource tree + log viewer | ARGO-E01 đến ARGO-E11 qua |
-| 2 | Thao tác ghi nhẹ cho user (Refresh, Sync, Restart Pod) có xác nhận theo `env_label`, bộ tool MCP chỉ đọc cho agent, màn hình ArgoCD cho agent mở (H-63) | ARGO-E12 đến ARGO-E14 qua |
-| 3 | Kết nối server nội bộ qua SSH tunnel (H-62), hỗ trợ `oidc_pkce` cho server có `cliClientID` | Evidence bổ sung theo đặc tả H-62 |
+| 1 | Engine `internal/argocd`, profile, `local`, `api_token`, `sso_browser` (cửa sổ đăng nhập, kênh điều khiển ES-13, refresh trong Go), `Watcher` và poll dự phòng, `GetApplication`, `GetResourceTree`, `StreamPodLogs`, UI danh sách, resource tree, log | ARGO-E01 tới ARGO-E15 qua, gồm ARGO-E04b trên server thật |
+| 2 | Refresh, Sync, Restart cho user có xác nhận; tool chỉ đọc cho agent; màn profile trong registry H-63 | ARGO-E16 tới ARGO-E18 qua |
+| 3 | Server sau SSH tunnel (H-62), `oidc_pkce` cho server có `cliClientID` | Evidence bổ sung theo H-62 |
 
 ## 14. Evidence
 
 | ID | Nội dung |
 | --- | --- |
-| **ARGO-E01** | `ProbeServer`: gọi `/api/v1/settings` và `/api/version` từ host giả lập, nhận diện đúng server có OIDC/Keycloak và server local |
-| **ARGO-E02** | `local` login: mở niêm phong `secret_ref`, gọi `POST /api/v1/session`, dùng token gọi `/api/v1/applications`; khi gặp `401` tự re-login thành công 1 lần |
-| **ARGO-E03** | `sso_browser` cookie capture: Playwright/Electron test với IdP giả lập xác minh `BrowserWindow` bắt đúng cookie `argocd.token` (`HttpOnly`), đóng cửa sổ ngay, gọi `SubmitSsoToken`, renderer không truy cập được cookie |
-| **ARGO-E04** | In-process silent refresh: token giả lập sắp hết hạn hoặc bị `401` kích hoạt `SilentRefreshRequested`; cửa sổ ẩn trong cùng partition lấy lại token mới; khi IdP trả về trang login thì timeout 10 giây và chuyển sang `auth_required` |
-| **ARGO-E05** | Sign out và khoá vault: token trong RAM bị xoá, mọi stream huỷ sạch, partition cookie `persist:argocd:<profile_id>` bị xoá khi Sign out |
-| **ARGO-E06** | Tương thích `status.health` ArgoCD v3: kiểm tra query `/api/v1/applications` không làm mất `status.health.status` |
-| **ARGO-E07** | `Watcher` realtime + fallback: test với server SSE giả lập (`ADDED`/`MODIFIED`/`DELETED`), debounce 250 ms, reconnect backoff và tự chuyển sang poll khi proxy ngắt liên tục |
-| **ARGO-E08** | `StreamPodLogs` & `Redactor`: stream log Pod bị cắt theo buffer giới hạn và mọi chuỗi khớp token/secret đều bị che |
-| **ARGO-E09** | Chống redirect rò token: redirect đổi origin bỏ `Authorization` và `Cookie`; hạ cấp HTTPS xuống HTTP bị từ chối |
-| **ARGO-E10** | Xử lý `argocd.oauthstate` hết hạn: khi callback trả `http: named cookie not present`, popup hiển thị thông báo và nút tải lại hoạt động |
-| **ARGO-E11** | UI desktop: Playwright với host giả lập cho danh sách 1.000 apps, lọc theo sync/health, mở resource tree và log Pod, golden sáng và tối |
-| **ARGO-E12** | Giai đoạn 2 (user write): Refresh/Sync/Restart Pod trên `prod` và nhãn lạ luôn đòi hộp xác nhận |
-| **ARGO-E13** | Giai đoạn 2 (agent MCP): 5 tool chỉ đọc trả về trong khối `data` không tin cậy, log cắt 32 KiB đã redact, không tool nào lấy được token hay sửa profile |
-| **ARGO-E14** | Kiểm chứng bảo mật: `SubmitSsoToken` từ chối lời gọi không hợp lệ hoặc từ tool agent; log, lỗi và app state không chứa giá trị token hay mật khẩu |
+| **ARGO-E01** | `ProbeServer` gọi `/api/v1/settings` và `/api/version` trên server giả lập, nhận đúng server có OIDC và server chỉ có local |
+| **ARGO-E02** | `local`: mở niêm phong theo `save_mode`, `POST /api/v1/session`, gọi `/api/v1/applications`; gặp `401` đăng nhập lại đúng một lần; 3 lần sai liên tiếp thì dừng ở `auth_required` và không gọi thêm |
+| **ARGO-E03** | Cửa sổ đăng nhập (Electron, IdP giả lập): session không có tiền tố `persist:`; main gửi cookie và `visited_origins` đúng một lần, rồi session rỗng và cửa sổ đã huỷ; không có file cookie mới trên đĩa; renderer không đọc được cookie |
+| **ARGO-E04** | Refresh trong Go (IdP giả lập): token sắp hết hạn hoặc `401` kích hoạt refresh qua cookie jar, nhận token mới; IdP trả trang đăng nhập thì `auth_required` trong 10 giây; redirect ra ngoài `visited_origins` hoặc xuống `http:` bị dừng |
+| **ARGO-E04b** | Chạy tay trên ArgoCD v3 và Keycloak thật: refresh trong Go lấy được token mới mà không có Electron; ghi SSO Session Idle của realm vào PR |
+| **ARGO-E05** | Sign out, xoá profile, khoá vault: token, cookie jar, mật khẩu `UNTIL_RESTART` bị xoá; stream huỷ; giá trị bị gỡ khỏi `SecretRedactor` |
+| **ARGO-E06** | `fields` của §6 trên ArgoCD v3 giữ được `status.health.status`; test khoá danh sách trường |
+| **ARGO-E07** | `Watcher` với server giả lập trả JSON từng dòng (`ADDED`, `MODIFIED`, `DELETED`, `{"error": …}`): gộp 250 ms, backoff, chuyển poll khi bị cắt liên tục |
+| **ARGO-E08** | `StreamPodLogs` và `Redactor`: giới hạn bộ đệm; mọi chuỗi khớp token, cookie hay secret đều bị che |
+| **ARGO-E09** | Chống rò qua redirect: đổi origin bỏ `Authorization`; hạ `https:` xuống `http:` bị từ chối; cookie không gửi sang domain khác |
+| **ARGO-E10** | `argocd.oauthstate` hết hạn: cửa sổ hiện thông báo, nút tải lại hoạt động trong cùng `login_id` |
+| **ARGO-E11** | `BeginSsoLogin` và `SubmitSsoSession`: không có trong allowlist của renderer (test đọc `allowlist.ts`); `login_id` lạ, hết hạn hay đã dùng bị từ chối; token không qua `userinfo` bị từ chối; principal `session` bị từ chối |
+| **ARGO-E12** | Token tách nhiều cookie: host ghép đúng; thiếu phần thì `argocd.token_incomplete` |
+| **ARGO-E13** | Ngân sách read model: 5.000 app giả lập nằm dưới 32 MiB mỗi profile (đo heap của host); vượt trần thì dừng nhận và báo |
+| **ARGO-E14** | Bảo mật chung: log, lỗi, app state và SQL store không chứa token, cookie hay mật khẩu; `fuguevet secretlog` sạch |
+| **ARGO-E15** | UI desktop: Playwright với host giả lập 1.000 app, lọc sync và health, mở resource tree và log, golden sáng và tối |
+| **ARGO-E16** | Giai đoạn 2 (user ghi): Refresh, Sync, Restart trên `prod` và nhãn lạ luôn hỏi xác nhận; Sync gửi `prune` và `force` tắt trừ khi user xác nhận riêng |
+| **ARGO-E17** | Giai đoạn 2 (agent): 5 tool chỉ đọc trả khối `data` không tin cậy; log cắt 32 KiB đã redact; chỉ thấy profile `global` và của workspace phiên; không tool nào lấy được token hay sửa profile |
+| **ARGO-E18** | Giai đoạn 2 (H-63): agent không điền được `env_label`, `tls_insecure`, `save_mode = FOREVER`; đổi `base_url` do agent điền thì secret đã lưu bị bỏ khi Save |
 
 ## 15. Phụ thuộc
 
-- Cần trước: [Host API](/dev-kit/core-harness/host-api) (H-42) và `internal/vault` + `internal/environments` (đã có); [desktop shell](/dev-kit/core-harness/desktop-shell) (H-44) cho `BrowserWindow` và partition cô lập ở main process; [desktop renderer](/dev-kit/core-harness/desktop-renderer) (H-60) và [UI kit](/dev-kit/core-harness/ui-kit) (H-51, `DataGrid`); [an toàn nội dung](/dev-kit/core-harness/content-safety) (H-26, H-27).
-- Giai đoạn 2: [interaction](/dev-kit/core-harness/interaction) (H-24), [vendor runtime](/dev-kit/core-harness/vendor-runtime) (H-47) cho tool MCP, [agent mở màn hình](/dev-kit/core-harness/agent-ui) (H-63).
-- Giai đoạn 3: [cấu hình SSH](/dev-kit/core-harness/ssh) (H-62) cho ArgoCD server sau bastion.
+- Cần trước: [Host API](/dev-kit/core-harness/host-api) (H-42), `internal/vault`, `internal/secretstore` và `internal/environments` (đã có); [desktop shell](/dev-kit/core-harness/desktop-shell) (H-44) v0.5 với ES-13; [desktop renderer](/dev-kit/core-harness/desktop-renderer) (H-60) và [UI kit](/dev-kit/core-harness/ui-kit) (H-51, `DataGrid`); [an toàn nội dung](/dev-kit/core-harness/content-safety) (H-26, H-27).
+- Giai đoạn 2: [interaction](/dev-kit/core-harness/interaction) (H-24), [vendor runtime](/dev-kit/core-harness/vendor-runtime) (H-47), [agent mở màn hình](/dev-kit/core-harness/agent-ui) (H-63).
+- Giai đoạn 3: [cấu hình SSH](/dev-kit/core-harness/ssh) (H-62).
