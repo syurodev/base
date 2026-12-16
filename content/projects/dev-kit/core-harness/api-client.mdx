@@ -46,6 +46,7 @@ User soạn, gửi và xem phản hồi của request HTTP tới API của mình
 | AC-18 | **Postman là định dạng nhập và xuất hạng nhất** (collection v2.1 và file môi trường). Xuất không bao giờ chứa giá trị secret; nhập không bao giờ chạy script và không bao giờ tự thêm `origins` |
 | AC-19 | **Ghim quyền gửi của agent.** Host giữ trong app state, theo từng môi trường, một dấu vân tay (hash) của `env_label` và `origins` **đã được user duyệt** (lúc user lưu ở UI hoặc duyệt một thẻ thay đổi của agent). Lần gửi của agent chỉ được phép khi dấu vân tay của file môi trường hiện tại khớp. File bị sửa bằng cách nào khác (tool file, `git pull`, sửa tay) làm lệch dấu vân tay thì agent bị từ chối tới khi user xem và duyệt trong module. Lần gửi của user không bị ảnh hưởng |
 | AC-20 | Agent không tạo hay sửa được giá trị secret. Agent chỉ **tham chiếu tên** secret đã có trong kho (danh sách tên, không giá trị); tạo secret mới và gán giá trị luôn là việc của user ở màn Kho secret |
+| AC-21 | **Gán secret cho môi trường cần user duyệt lần đầu.** Biến bí mật trong file môi trường (do clone, `git pull`, import hay agent mang tới) chỉ được mở niêm phong sau khi user duyệt bộ (workspace, môi trường, tên biến, `secret_ref`, phạm vi) ở lần dùng đầu: hộp duyệt ghi **tên secret**, tên môi trường và các host sẽ nhận request dùng biến đó. Duyệt lưu trong app state; file đổi `secret_ref` hay phạm vi thì hỏi lại. Chưa duyệt thì dừng trước khi gửi với lỗi `secret_binding_unapproved`. Chặn kịch bản repo độc gán tên secret thật của user vào một URL ngoài rồi chờ user bấm Send |
 
 ## 3. Engine `internal/apiclient`
 
@@ -288,6 +289,7 @@ Yêu cầu chung cho mọi giao thức mới: đi qua `Policy` và `Egress` (ch�
 | Secret rò qua phản hồi phản chiếu, lịch sử hay log | Redactor theo giá trị đã biết, gồm cả biến phiên; lịch sử lưu biến chưa thay; không secret trong log (AC-14) |
 | Secret nằm trong file collection bị commit | Trường credential chỉ nhận tham chiếu biến; host từ chối giá trị literal giống secret; môi trường chỉ giữ `secret_ref` |
 | Collection độc từ một repo vừa clone | Mở không gửi gì (AC-15); không có script; import bỏ script; biến động chỉ là hàm thuần; mọi lần gửi là hành động của user hoặc duyệt |
+| Repo độc gán secret thật của user (ví dụ token GitHub) vào biến rồi đặt URL tới host lạ, chờ user bấm Send | AC-21: lần đầu một bộ (môi trường, biến, `secret_ref`) được dùng phải được user duyệt, hộp duyệt ghi tên secret và host nhận; đổi `secret_ref` thì hỏi lại; chưa duyệt thì không mở niêm phong |
 | Chèn header hay tách request (CRLF) qua URL, header hay biến | Từ chối CR, LF, NUL trong URL, tên và giá trị header; biến được thay **trước** khi kiểm |
 | Prompt injection trong phản hồi API | Kết quả tới agent là dữ liệu không tin cậy trong khối `data`; quyền và duyệt không đổi theo nội dung |
 | XSS hay chạy mã từ phản hồi | Chỉ render text; ảnh qua blob sau khi nhận dạng loại; SVG là text; không `dangerouslySetInnerHTML` |
@@ -351,7 +353,7 @@ Yêu cầu chung cho mọi giao thức mới: đi qua `Policy` và `Egress` (ch�
 | **API-E01** | Resolver: thứ tự ưu tiên biến (request, thư mục con, thư mục cha, môi trường, động), biến thiếu dừng trước khi gửi, biến động chỉ là hàm thuần và không đọc env hay file |
 | **API-E02** | File: đọc và ghi YAML khứ hồi không mất trường; `id` bền khi đổi tên và di chuyển; `schema` mới hơn bị từ chối có thông điệp; ghi có điều kiện báo xung đột; file lỗi không làm hỏng collection |
 | **API-E03** | Không secret trong file: giá trị literal giống secret trong trường auth và header nhạy cảm bị từ chối; môi trường biến bí mật không có `value` |
-| **API-E04** | Secret: giá trị chỉ được mở niêm phong trong host lúc gửi; không RPC nào trả giá trị; preview chỉ thay biến không bí mật; vault khoá dừng lần gửi có biến bí mật và vẫn đọc được danh sách |
+| **API-E04** | Secret: giá trị chỉ được mở niêm phong trong host lúc gửi; không RPC nào trả giá trị; preview chỉ thay biến không bí mật; vault khoá dừng lần gửi có biến bí mật và vẫn đọc được danh sách; gán secret chưa duyệt (AC-21) dừng trước khi mở niêm phong, đổi `secret_ref` hỏi lại, duyệt không mang sang môi trường khác |
 | **API-E05** | Redactor: giá trị secret (gồm biến phiên) bị che trong header, body, URL, lịch sử, log và lỗi, kể cả khi API phản chiếu chúng; có fuzz cho phần thay thế |
 | **API-E06** | Send HTTP với server giả: method, header, body, query, form, multipart, file; luồng sự kiện đúng thứ tự `started`, `connected`, `sent`, `received`, `closed`; Cancel dừng ngay và giải phóng kết nối |
 | **API-E07** | Chống tách request: CR, LF, NUL trong URL, tên và giá trị header (kể cả sau khi thay biến) bị từ chối |
