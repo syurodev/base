@@ -22,6 +22,7 @@
     "ssh",
     "database",
     "api-client",
+    "argocd",
     "agent-ui",
     "context-engine",
     "workspace-memory",
