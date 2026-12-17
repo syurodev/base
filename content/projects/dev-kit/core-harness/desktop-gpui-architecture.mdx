@@ -1,0 +1,182 @@
+---
+title: "Desktop GPUI: cấu trúc crate và cách port từ React"
+description: "Client desktop đích của Fugue viết bằng Rust với GPUI và GPUI Kit — bố cục crate, chiều phụ thuộc, bảng đối chiếu React sang GPUI, một ví dụ đi từ view tới hostlink, các luật cấu trúc do test khoá và những điểm vướng của Kit."
+---
+
+# Desktop GPUI: cấu trúc crate và cách port từ React
+
+Trạng thái: **v0.1 (2026-12-17), chủ dự án chốt hướng 2026-12-17** ([D-36](/dev-kit/core-harness/decisions-and-validation), Fugue ADR 0004, epic FUG-384). Trang này nói **client GPUI được tổ chức thế nào**. Máy chủ không đổi: vẫn là `fugue serve` với [Host API](/dev-kit/core-harness/host-api). Màn hình và hành vi vẫn theo [desktop app](/dev-kit/core-harness/desktop-app) và [UI kit](/dev-kit/core-harness/ui-kit). [Desktop shell](/dev-kit/core-harness/desktop-shell) mô tả bản Electron đang là bản phát hành tới lúc chuyển.
+
+## 1. Phạm vi và các pha
+
+- Client đích nằm ở `desktop-gpui/` trong repo Fugue: Rust, `gpui` 0.3.0 và `gpui-component` (GPUI Kit) 1.0.0. Nó chỉ nói chuyện với host qua Host API, kind `app`. Renderer **chỉ vẽ**: mapper và luật viết bằng TypeScript được chuyển vào lõi Go trước khi port.
+- `desktop/` (Electron) vẫn là bản phát hành tới lúc chuyển. Lõi Go và `proto/fugue/*/v1` không đổi.
+- Các pha:
+  - **0. Nền:** ADR và tài liệu, hostlink (FUG-383), tách Cargo workspace, test cấu trúc.
+  - **1. Accounts và Session:** Accounts làm module mẫu; rồi Session (transcript, composer, Send thật, duyệt); rồi Inbox/duyệt và mở khoá vault.
+  - **2. Khung:** lưới slot 3×2 có kéo thả, nhiều cửa sổ, cài đặt, command palette, quick open.
+  - **Chuyển:** khi Session, Inbox, Vault, Accounts và Settings đạt ngang bản Electron thì GPUI thành mặc định, Electron thành bản dự phòng.
+  - **3. Module còn lại, nhỏ trước:** files, file editor, tasks, workitems, memory, workspace; rồi database, API client, SSH, ArgoCD. Gỡ `desktop/` sau module cuối.
+- Chính sách test: không có test UI, không có bộ golden. Chỉ test cấu trúc (§5). Ảnh chụp màn hình trên Linear là bằng chứng UI. ES-E01 (đầy tải, PSS ≤ 1 GB) đo lại ở mỗi pha.
+
+## 2. Bố cục crate
+
+| Crate | Việc của nó |
+| --- | --- |
+| `fugue-kit` | Theme dựng từ `tokens.css`, cùng các wrapper mỏng trên GPUI Kit. Mọi màu và cỡ chữ nằm ở đây |
+| `fugue-hostlink` | Transport tới socket, kiểm tin cậy peer, danh sách RPC được phép gọi. Chạy trên thread tokio riêng, không có gpui |
+| `fugue-store` | Entity mô hình cho từng module của Host API (state, sự kiện, lệnh) |
+| `fugue-modules/*` | Một crate cho mỗi module: chỉ chứa view |
+| `fugue-app` | Khung cửa sổ, slot, nhiều cửa sổ và `main` |
+
+### Chiều phụ thuộc được phép
+
+```text
+fugue-app ──> fugue-modules/* ──> fugue-store ──> fugue-hostlink
+                    └──────────────> fugue-kit
+```
+
+- app → modules → store → hostlink, và modules → kit. `fugue-app` cũng được dùng store và kit.
+- `fugue-kit` và `fugue-hostlink` **không phụ thuộc crate fugue nào khác**.
+- `fugue-hostlink` **không có gpui**: nó trả kết quả qua kênh, không biết gì về entity hay cửa sổ.
+- Module **không** phụ thuộc hostlink và **không** phụ thuộc module khác. Muốn dữ liệu thì đi qua store; muốn nói với module khác thì đi qua store hoặc khung app.
+
+## 3. Đối chiếu React sang GPUI
+
+| React | GPUI |
+| --- | --- |
+| component không có state | `RenderOnce` + `IntoElement` |
+| component có state và `setState` | `Entity<T>` + `Render` + `cx.notify()` |
+| store và hook | entity mô hình + `cx.observe` / `cx.subscribe` + `EventEmitter` |
+| context | `Global` |
+| phím tắt và command palette | `actions!` + keymap |
+| effect và async | `cx.spawn` / `cx.background_spawn` (hostlink chạy trên thread tokio riêng) |
+| danh sách dài | `MessageScroller` / virtual list của Kit |
+| form | `Input` / `Textarea` của Kit |
+| style | builder kiểu Tailwind (`.flex()`, `.px_2()`, …) với token từ `fugue-kit` |
+
+Vài điểm khác hẳn React:
+
+- View là `Entity<T>` do GPUI giữ; `render` chạy lại khi entity gọi `cx.notify()`, không có cây vDOM so sánh.
+- Quan sát là tường minh: view phải `cx.observe` hoặc `cx.subscribe` entity nó cần, và giữ `Subscription` (hoặc gọi `.detach()`).
+- Tác vụ async trả về `Task`: giữ nó trong struct hoặc `.detach()`, nếu không nó bị huỷ khi rơi khỏi phạm vi.
+
+## 4. Một ví dụ đi hết đường
+
+Luồng: view của module **quan sát** một entity trong store; store **gọi hostlink trên tác vụ nền**; kết quả **cập nhật entity**, view vẽ lại. Tên API lấy từ mã nguồn `gpui` 0.3.0 và `gpui-component` 1.0.0. Tên kiểu của Fugue (`HostLink`, `Account`, `list_accounts`) là minh hoạ.
+
+Store (crate `fugue-store`): entity giữ state và phát sự kiện.
+
+```rust
+use gpui::{Context, EventEmitter};
+use fugue_hostlink::{HostLink, Account};
+
+pub struct AccountsStore {
+    pub accounts: Vec<Account>,
+    pub loading: bool,
+    host: HostLink,
+}
+
+pub enum AccountsEvent { Loaded, Failed(String) }
+impl EventEmitter<AccountsEvent> for AccountsStore {}
+
+impl AccountsStore {
+    pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.loading = true;
+        cx.notify();
+        let host = self.host.clone();
+        // hostlink chạy trên tokio riêng; ở đây chỉ chờ kết quả qua future gửi được
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { host.list_accounts().await })
+                .await;
+            // WeakEntity::update trả Err nếu entity đã bị giải phóng
+            let _ = this.update(cx, |store, cx| {
+                store.loading = false;
+                match result {
+                    Ok(list) => { store.accounts = list; cx.emit(AccountsEvent::Loaded); }
+                    Err(e) => cx.emit(AccountsEvent::Failed(e.to_string())),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+}
+```
+
+View (crate `fugue-modules/accounts`): chỉ đọc store và vẽ; không biết hostlink.
+
+```rust
+use gpui::{div, prelude::*, Context, Entity, IntoElement, Render, Subscription, Window};
+use fugue_store::AccountsStore;
+
+pub struct AccountsView {
+    store: Entity<AccountsStore>,
+    _observe: Subscription,
+}
+
+impl AccountsView {
+    pub fn new(store: Entity<AccountsStore>, cx: &mut Context<Self>) -> Self {
+        // store gọi cx.notify() thì view cũng vẽ lại
+        let _observe = cx.observe(&store, |_, _, cx| cx.notify());
+        Self { store, _observe }
+    }
+}
+
+impl Render for AccountsView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let store = self.store.read(cx);
+        div().flex().flex_col().gap_2().children(
+            store.accounts.iter().map(|a| div().child(a.name.clone())),
+        )
+    }
+}
+```
+
+Muốn phản ứng riêng với `AccountsEvent` (ví dụ hiện thông báo lỗi) thì dùng `cx.subscribe(&store, |this, _store, event: &AccountsEvent, cx| { … })` thay cho `observe`. Danh sách dài (transcript) dùng `MessageScroller::new(id, state, |index, window, cx| row)` của Kit thay cho `children`.
+
+## 5. Luật cấu trúc do test khoá
+
+Theo chính sách test, đây là những gì được test; không có test giao diện.
+
+- **Đồ thị crate** đúng §2 và không crate nào vượt chiều cho phép.
+- **Đường RPC chỉ nằm trong hostlink:** chuỗi đường dẫn Connect (`/fugue.<module>.v1.…`) không được xuất hiện ngoài `fugue-hostlink`.
+- **File `.rs` dài tối đa 400 dòng.**
+- **Mỗi crate có doc `//!`** nêu mục đích, chủ sở hữu và những crate được phép gọi nó.
+- **Không hard-code màu** ngoài theme của `fugue-kit`.
+- **Mỗi `TODO` nêu một mã FUG.**
+- **Lint toàn workspace:** `forbid` `unsafe_code`; `deny` `unwrap_used`, `expect_used`, `todo`, `unimplemented`, `dbg_macro`.
+
+## 6. Điểm vướng của GPUI Kit
+
+Rút ra từ hai spike FUG-379 và FUG-380 (`desktop-gpui/README.md` trong repo Fugue):
+
+- **Tài liệu:** gói crates.io không kèm ví dụ hay `AGENTS.md`; chúng chỉ có trên GitHub. Phải đọc mã nguồn mới biết `Root` phải bọc view gốc, icon hiện trống nếu chưa đăng ký nguồn asset (icon thiếu im lặng, không báo lỗi), `h_flex()` canh giữa trục chéo còn `v_flex()` thì giãn, và nguồn asset mặc định chỉ có 101 icon.
+- **Phím:** không có alias `secondary-` trong keymap nên cmd và ctrl cần `cfg!`; chuỗi phím sai làm panic lúc khởi động thay vì trả lỗi.
+- **`Button`:** căn nội dung luôn ở giữa, không chỉnh được; muốn căn trái phải truyền nội dung full-width làm child.
+- **`Sidebar` của Kit** là thiết kế khác; sidebar, rail và slot của Fugue là `div` thường chứa button, input, tag của Kit.
+- **`Tag`:** padding và cỡ chữ không chỉnh được qua API; cần override tường minh cho pill 11 px.
+- **Clip overflow là hình chữ nhật:** con có nền chạm góc bo của island phải tự bo.
+- **Markdown và danh sách:** `TextView::markdown` parse nền và cache theo id; chỉ hàng đang thấy (cộng 400 px overdraw) tạo `TextView`, hàng cuộn qua parse lại khi quay về nên chiều cao có thể đổi sau một frame. Markdown stream chỉ parse phần nối thêm nếu mỗi lần cập nhật kéo dài từ lần trước, nên cắt trả lời theo token nguyên. Grammar tree-sitter là thư viện C, mỗi ngôn ngữ làm build lâu hơn.
+- **`MessageScroller`** (`gpui_component::message_scroller`) có từ 1.0.0 nhưng không có trong tài liệu crates.io; nó cho sẵn danh sách ảo cao thay đổi, bám đuôi, thanh cuộn và nút nhảy tới mới nhất.
+- **Composer:** `Textarea` + `TextareaState` (`auto_grow`, `submit_on_enter`); không vẽ vòng focus khi `appearance(false)`; composer nổi nên danh sách phải chừa đúng chiều cao đo được của nó.
+- **IME:** input của Kit đi qua đường IME của nền tảng (Wayland text-input-v3); Telex qua IBus + Unikey đạt danh sách kiểm của chủ dự án. fcitx5 và ibus-bamboo chưa kiểm; commit đúng một byte đến như phím thường.
+- **Build Linux:** cần gói dev xkbcommon, wayland, xcb, fontconfig và Vulkan; `pkg-config` khác (ví dụ của linuxbrew) che bản hệ thống thì build với `PKG_CONFIG=/usr/bin/pkg-config`. Build release lạnh khoảng 8 phút, build lại khoảng 2 phút 44 giây (thin LTO), binary 44,3 MiB, `Cargo.lock` khoảng 765 gói.
+- **Chụp ảnh headless** cần compositor giả vì trang trí cửa sổ phía client tắt khi không có compositor; chữ trên lavapipe dùng subpixel antialiasing.
+
+## 7. Số đo từ spike
+
+Trên Ubuntu GNOME Wayland của chủ dự án, PSS từ `smaps_rollup`:
+
+| Chỉ số | Kết quả |
+| --- | --- |
+| Khung app, nghỉ (FUG-379) | khoảng 111 MiB |
+| Shell Electron, không mở cửa sổ | khoảng 209 MiB |
+| Transcript 10.000 mục, nghỉ (FUG-380) | 85 MiB; 92–95 MiB và phẳng khi stream 5 phút |
+| Frame khi stream 5 phút | 18.293 frame, p50 16,7 ms, p95 17,6 ms, dài nhất 34 ms, 0 lần đứng |
+| Từ `main` tới lần vẽ đầu | 235 / 364 / 249 ms |
+| CPU nghỉ | 0,03% một lõi |
+
+Đây là khung và transcript, chưa phải client đầy đủ; ngân sách ES-E01 (≤ 1 GB PSS đầy tải) vì thế được đo lại ở mỗi pha.
