@@ -5,7 +5,7 @@ description: Lý do chọn kiến trúc, phương án thay thế và gates trư�
 
 # Quyết định và kiểm chứng
 
-Trạng thái: **v0.15 (2026-11-25), chủ dự án duyệt (base-doc PR #45)**: thêm D-34, đổi chữ giai đoạn B thành C ở bảng phân giai đoạn các nhóm VC. **v0.14 đề xuất, ngày 2026-11-23, chờ chủ dự án duyệt** (Fugue FUG-39: thêm [phân giai đoạn các nhóm VC](#phân-giai-đoạn-các-nhóm-vc)). v0.13 (Fugue FUG-37: dòng G-04, G-06, G-07 ở bảng open decisions khớp giai đoạn A của [activation](/dev-kit/core-harness/activation); bỏ đoạn dẫn nguồn ngoài); foundation decisions v0.12 để review. Hướng đã thống nhất không đồng nghĩa từng interface, schema và state đã được duyệt để phát hành. Các lựa chọn dưới đây phải được đối chiếu lại khi có implementation evidence.
+Trạng thái: **v0.15 (2026-11-25), chủ dự án duyệt (base-doc PR #45)**: thêm D-34, đổi chữ giai đoạn B thành C ở bảng phân giai đoạn các nhóm VC. **v0.14 đề xuất, ngày 2026-11-23, chờ chủ dự án duyệt** (Fugue FUG-39: thêm [phân giai đoạn các nhóm VC](#phân-giai-đoạn-các-nhóm-vc)). v0.13 (Fugue FUG-37: dòng G-04, G-06, G-07 ở bảng open decisions khớp giai đoạn A của [activation](/dev-kit/core-harness/activation); bỏ đoạn dẫn nguồn ngoài); foundation decisions v0.12 để review. Hướng đã thống nhất không đồng nghĩa từng interface, schema và state đã được duyệt để phát hành. Các lựa chọn dưới đây phải được đối chiếu lại khi có implementation evidence. v0.16 (2026-12-17): thêm D-36.
 
 ## D-01 — Go cho runtime và hệ thống tools
 
@@ -365,7 +365,7 @@ Quyết định này thay H-33 và A-06 v0.14 ở phần toolkit (Gio), lấy l�
 - App nặng hơn.
 - Thêm chuỗi cung ứng npm.
 - Sandbox của Chromium trên Ubuntu cần SUID hoặc profile AppArmor.
-- Gõ tiếng Việt trên Wayland chưa được kiểm.
+- Gõ tiếng Việt trên Wayland chưa được kiểm (D-36: IBus + Unikey đã kiểm ở spike FUG-380).
 
 ## D-36 — Client desktop đích là GPUI; Electron là bản phát hành tới lúc chuyển
 
@@ -382,8 +382,8 @@ Quyết định này thay phần toolkit của D-35 cho client đích, và giữ
 **Lý do:**
 
 - RAM trên máy 8 GB: shell Electron riêng đã khoảng 209 MiB khi chưa mở cửa sổ; khung GPUI nghỉ ở khoảng 111 MiB (FUG-379).
-- Spike FUG-380 với transcript stream 10.000 mục: 18.293 frame trong 5 phút, p95 17,6 ms, 0 lần đứng, PSS 85–95 MiB và phẳng, vẽ lần đầu 235–364 ms, CPU nghỉ 0,03%. Gõ tiếng Việt Telex qua IBus + Unikey đạt danh sách kiểm của chủ dự án.
-- Bỏ được runtime web và chuỗi cung ứng npm; báo cáo nghiên cứu "Lộ trình phát triển Electron 2026" đã đặt các phương án cạnh nhau.
+- Spike FUG-380 với transcript stream 10.000 mục: 18.293 frame trong 5 phút, p95 17,6 ms, 0 lần đứng khi cửa sổ hiển thị, PSS 85–95 MiB và phẳng, từ `main` tới lần vẽ đầu 235–364 ms, CPU nghỉ 0,03%. Gõ tiếng Việt Telex qua IBus + Unikey đạt danh sách kiểm của chủ dự án.
+- Bỏ được runtime web; chuỗi cung ứng chuyển từ npm sang crates.io (khoảng 765 gói, có gói MPL-2.0, không có gói chỉ GPL).
 
 **Chi phí chấp nhận:**
 
