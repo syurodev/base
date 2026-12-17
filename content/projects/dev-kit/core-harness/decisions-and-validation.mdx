@@ -367,6 +367,32 @@ Quyết định này thay H-33 và A-06 v0.14 ở phần toolkit (Gio), lấy l�
 - Sandbox của Chromium trên Ubuntu cần SUID hoặc profile AppArmor.
 - Gõ tiếng Việt trên Wayland chưa được kiểm.
 
+## D-36 — Client desktop đích là GPUI; Electron là bản phát hành tới lúc chuyển
+
+**Lựa chọn (chủ dự án, 2026-12-17; Fugue ADR 0004, epic FUG-384):**
+
+- Client desktop đích chuyển sang **GPUI và GPUI Kit** (Rust: `gpui` 0.3.0, `gpui-component` 1.0.0), trong `desktop-gpui/` của repo Fugue. `desktop/` (Electron, D-35) vẫn là bản phát hành tới lúc chuyển.
+- Lõi Go và Host API (`proto/fugue/*/v1`) không đổi. Renderer chỉ vẽ: mapper và luật viết bằng TypeScript được chuyển vào lõi Go trước khi port.
+- Các pha: nền (ADR, hostlink FUG-383, tách Cargo workspace, test cấu trúc); Accounts và Session rồi Inbox/duyệt và mở khoá vault; khung (lưới slot 3×2, nhiều cửa sổ, cài đặt, command palette, quick open); module còn lại, nhỏ trước. Gỡ `desktop/` sau module cuối.
+- Luật chuyển: khi Session, Inbox, Vault, Accounts và Settings đạt ngang bản Electron, GPUI thành mặc định và Electron thành bản dự phòng.
+- Chính sách test: không test UI, không bộ golden; chỉ test cấu trúc (đồ thị crate, phân lớp, nơi đặt đường RPC, lint, cỡ file). Ảnh chụp trên Linear là bằng chứng UI. ES-E01 đo ở mỗi pha.
+
+Quyết định này thay phần toolkit của D-35 cho client đích, và giữ D-30, D-31. Chi tiết ở [desktop GPUI](/dev-kit/core-harness/desktop-gpui-architecture).
+
+**Lý do:**
+
+- RAM trên máy 8 GB: shell Electron riêng đã khoảng 209 MiB khi chưa mở cửa sổ; khung GPUI nghỉ ở khoảng 111 MiB (FUG-379).
+- Spike FUG-380 với transcript stream 10.000 mục: 18.293 frame trong 5 phút, p95 17,6 ms, 0 lần đứng, PSS 85–95 MiB và phẳng, vẽ lần đầu 235–364 ms, CPU nghỉ 0,03%. Gõ tiếng Việt Telex qua IBus + Unikey đạt danh sách kiểm của chủ dự án.
+- Bỏ được runtime web và chuỗi cung ứng npm; báo cáo nghiên cứu "Lộ trình phát triển Electron 2026" đã đặt các phương án cạnh nhau.
+
+**Chi phí chấp nhận:**
+
+- Hai client cùng tồn tại tới lúc gỡ `desktop/`; thay đổi proto chạm cả hai.
+- Cần toolchain Rust ở máy dev (không cần ở CI); build release lạnh khoảng 8 phút.
+- GPUI Kit còn non và ít tài liệu; các điểm vướng ghi ở trang kiến trúc.
+- fcitx5 và ibus-bamboo chưa kiểm gõ tiếng Việt.
+- Spike chỉ là khung và transcript, chưa phải client đầy đủ nên ngân sách ES-E01 phải đo lại ở mỗi pha.
+
 ## So sánh với các harness bên ngoài
 
 Phần này chỉ giữ các điểm thiết kế của Fugue rút ra khi đối chiếu với cách làm phổ biến của harness agent; không phải đánh giá hệ sinh thái nào.
