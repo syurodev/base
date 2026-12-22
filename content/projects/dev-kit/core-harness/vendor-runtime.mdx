@@ -354,7 +354,7 @@ Lệnh được nhận khi phiên `ready`, `running`, `awaiting_approval` hoặc
 
 #### Phiên đội và phiên task
 
-User (principal `local`) được đổi effort của mọi phiên đang sống, gồm lead và thành viên, giống đổi model và mode. Effort trên thẻ đề xuất là mức **lúc khởi động** user đã duyệt; đổi giữa phiên không sửa thẻ, vai trò đã duyệt hay danh mục, chỉ áp cho đúng phiên đó và để lại event. Model của lead hay thành viên không tự đổi được effort: không có tool MCP nào cho việc này; đường đổi của đội vẫn là thẻ sửa đội ([orchestration](/dev-kit/core-harness/orchestration)).
+User (principal `local`) được đổi effort của mọi phiên đang sống, gồm lead và thành viên, giống đổi model và mode. Effort trên thẻ đề xuất là mức **lúc khởi động** user đã duyệt; đổi giữa phiên không sửa thẻ, vai trò đã duyệt hay danh mục, chỉ áp cho đúng phiên đó và để lại event. Model của lead hay thành viên không tự đổi được effort: không có tool MCP nào cho việc này; đường đổi của đội vẫn là thẻ sửa đội ([orchestration](/dev-kit/core-harness/orchestration)). Sửa đội đổi model hoặc effort của một vai trò chỉ áp cho phiên mới của vai trò đó; bản ghi của phiên đang có không bị ghi đè (Fugue FUG-584: thẻ sửa đội hiện chưa liệt kê thay đổi vai trò, nên ghi đè sẽ cho phép model đổi mức user đã chọn mà user không thấy).
 
 #### Ghi và resume
 
