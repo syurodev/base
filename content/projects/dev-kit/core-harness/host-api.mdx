@@ -39,7 +39,7 @@ Client chỉ dùng `resumable` để hiện hay ẩn nút Resume, và `resume_bl
 
 **v0.16 (2026-11-20), chủ dự án duyệt: trạng thái của app.** Thêm §5.2, service `fugue.appstate.v1` lưu bố cục từng cửa sổ ([desktop app](/dev-kit/core-harness/desktop-app) v0.5, "Lưu bố cục") và tùy chọn của app; evidence HA-E07. Cần trước F10.20.
 
-Theo D-29, lõi Go của Fugue và harness là một bộ all-in-one; mọi UI là client của API này.
+Theo D-29, lõi Fugue (hiện bằng Go, chuyển dần sang Rust trong `core/` theo [D-37](/dev-kit/core-harness/decisions-and-validation) và Fugue ADR 0005) và harness là một bộ all-in-one; mọi UI là client của API này.
 
 ## 1. Quyết định
 

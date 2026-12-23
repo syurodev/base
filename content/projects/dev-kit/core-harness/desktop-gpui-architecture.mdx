@@ -5,7 +5,7 @@ description: "Client desktop đích của Fugue viết bằng Rust với GPUI v�
 
 # Desktop GPUI: cấu trúc crate và cách port từ React
 
-Trạng thái: **v0.1 (2026-12-17), chủ dự án chốt hướng 2026-12-17** ([D-36](/dev-kit/core-harness/decisions-and-validation), Fugue ADR 0004, epic FUG-384). Trang này nói **client GPUI được tổ chức thế nào**. Máy chủ không đổi: vẫn là `fugue serve` với [Host API](/dev-kit/core-harness/host-api). Màn hình và hành vi vẫn theo [desktop app](/dev-kit/core-harness/desktop-app) và [UI kit](/dev-kit/core-harness/ui-kit). [Desktop shell](/dev-kit/core-harness/desktop-shell) mô tả bản Electron đang là bản phát hành tới lúc chuyển.
+Trạng thái: **v0.1 (2026-12-17), chủ dự án chốt hướng 2026-12-17** ([D-36](/dev-kit/core-harness/decisions-and-validation), Fugue ADR 0004, epic FUG-384). **Cập nhật 2026-12-23 ([D-37](/dev-kit/core-harness/decisions-and-validation), Fugue ADR 0005, FUG-565 / FUG-566):** câu "lõi Go không đổi" bên dưới đã được thay thế — lõi Fugue chuyển dần từ Go sang Rust trong `core/`, còn kiến trúc client GPUI và Host API giữ nguyên. Trang này nói **client GPUI được tổ chức thế nào**. Máy chủ vẫn là `fugue serve` với [Host API](/dev-kit/core-harness/host-api). Màn hình và hành vi vẫn theo [desktop app](/dev-kit/core-harness/desktop-app) và [UI kit](/dev-kit/core-harness/ui-kit). [Desktop shell](/dev-kit/core-harness/desktop-shell) mô tả bản Electron đang là bản phát hành tới lúc chuyển.
 
 ## 1. Phạm vi và các pha
 

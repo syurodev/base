@@ -10,7 +10,7 @@ description: Thiết kế kỹ thuật nền tảng cho runtime agent do Fugue s
 | Trạng thái | Foundation design v0.12 — để tiếp tục thiết kế và review; chưa triển khai hoặc kích hoạt runtime mới |
 | Ngày | 2026-10-30, Asia/Ho_Chi_Minh |
 | Baseline repository | `main` tại `1c977c7d`; nhánh thiết kế `feat/harness-core` đã rebase lên baseline này |
-| Ngôn ngữ thực thi | Go cho runtime, application services và hệ thống tool; frontend là adapter |
+| Ngôn ngữ thực thi | Go (đang chuyển dần sang Rust trong `core/` theo [D-37](/dev-kit/core-harness/decisions-and-validation), Fugue ADR 0005, FUG-565) cho runtime, application services và hệ thống tool; frontend là adapter |
 | Hướng kiến trúc | State machine tường minh + event sourcing giới hạn cho execution + thực thi tác động qua service/gateway hiện hữu |
 
 Tài liệu này đặc tả nền tảng để Fugue sở hữu vòng gọi model và điều khiển tool. Đây không phải mô tả tính năng đã có, hướng dẫn sử dụng, hoặc kế hoạch chuyển toàn bộ hệ thống sang event sourcing. Các trạng thái, event và port trong bộ tài liệu là hợp đồng logic đề xuất, chưa phải API, package hay schema SQL đã được phát hành.
