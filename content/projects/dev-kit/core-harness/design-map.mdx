@@ -9,7 +9,7 @@ Trang này là danh mục kiểm tra để **không thiết kế thiếu**. Mỗ
 
 Khi một trang thiết kế được chốt hoặc đổi phạm vi, cập nhật trạng thái ở đây **trong cùng commit**. Tiến độ triển khai được theo dõi riêng ở [lộ trình triển khai](/dev-kit/core-harness/implementation-roadmap).
 
-**Hướng sản phẩm (D-29):** lõi Go của DevKit và harness là **một bộ all-in-one**. Mọi logic nghiệp vụ, quyền, lưu trữ và runtime nằm trong lõi Go; mọi UI (desktop, native, web, CLI, Telegram) chỉ là client của **Host API** (H-42). Vì vậy H-42 được thiết kế trước các tool cụ thể.
+**Hướng sản phẩm (D-29):** lõi Go của DevKit và harness là **một bộ all-in-one**. Mọi logic nghiệp vụ, quyền, lưu trữ và runtime nằm trong lõi Go; mọi UI (desktop, native, web, CLI, Telegram) chỉ là client của **Host API** (H-42). Vì vậy H-42 được thiết kế trước các tool cụ thể. **Cập nhật 2026-12-23 ([D-37](/dev-kit/core-harness/decisions-and-validation), Fugue ADR 0005, FUG-565 / FUG-566):** phần all-in-one và ranh giới Host API của D-29 giữ nguyên; ngôn ngữ lõi Fugue chuyển dần từ Go sang Rust trong `core/`.
 
 ## Quy ước
 

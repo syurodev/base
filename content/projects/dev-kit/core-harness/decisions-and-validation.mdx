@@ -5,7 +5,7 @@ description: Lý do chọn kiến trúc, phương án thay thế và gates trư�
 
 # Quyết định và kiểm chứng
 
-Trạng thái: **v0.15 (2026-11-25), chủ dự án duyệt (base-doc PR #45)**: thêm D-34, đổi chữ giai đoạn B thành C ở bảng phân giai đoạn các nhóm VC. **v0.14 đề xuất, ngày 2026-11-23, chờ chủ dự án duyệt** (Fugue FUG-39: thêm [phân giai đoạn các nhóm VC](#phân-giai-đoạn-các-nhóm-vc)). v0.13 (Fugue FUG-37: dòng G-04, G-06, G-07 ở bảng open decisions khớp giai đoạn A của [activation](/dev-kit/core-harness/activation); bỏ đoạn dẫn nguồn ngoài); foundation decisions v0.12 để review. Hướng đã thống nhất không đồng nghĩa từng interface, schema và state đã được duyệt để phát hành. Các lựa chọn dưới đây phải được đối chiếu lại khi có implementation evidence. v0.16 (2026-12-17): thêm D-36.
+Trạng thái: **v0.15 (2026-11-25), chủ dự án duyệt (base-doc PR #45)**: thêm D-34, đổi chữ giai đoạn B thành C ở bảng phân giai đoạn các nhóm VC. **v0.14 đề xuất, ngày 2026-11-23, chờ chủ dự án duyệt** (Fugue FUG-39: thêm [phân giai đoạn các nhóm VC](#phân-giai-đoạn-các-nhóm-vc)). v0.13 (Fugue FUG-37: dòng G-04, G-06, G-07 ở bảng open decisions khớp giai đoạn A của [activation](/dev-kit/core-harness/activation); bỏ đoạn dẫn nguồn ngoài); foundation decisions v0.12 để review. Hướng đã thống nhất không đồng nghĩa từng interface, schema và state đã được duyệt để phát hành. Các lựa chọn dưới đây phải được đối chiếu lại khi có implementation evidence. v0.16 (2026-12-17): thêm D-36. **v0.17 (2026-12-23): thêm D-37** (Fugue ADR 0005, FUG-565 / FUG-566: chuyển lõi Fugue từ Go sang Rust).
 
 ## D-01 — Go cho runtime và hệ thống tools
 
@@ -16,6 +16,8 @@ Trạng thái: **v0.15 (2026-11-25), chủ dự án duyệt (base-doc PR #45)**:
 **Không chọn:** viết lại tools trong runtime JavaScript của frontend, hoặc gọi provider SDK từ UI để tránh bridge. Hai cách đó làm identity, cancellation, recovery và secrets phụ thuộc shell.
 
 **Chi phí chấp nhận:** cần provider adapters và DTO/stream transport rõ ràng. Go không tự làm backend độc lập; architecture tests tiếp tục cưỡng chế hướng dependency. Không yêu cầu mọi UI/extension đều viết bằng Go.
+
+**Cập nhật 2026-12-23 ([D-37](#d-37--chuyển-lõi-fugue-từ-go-sang-rust-theo-mẫu-strangler)):** lựa chọn ngôn ngữ **Go** của D-01 đã được thay thế — lõi Fugue chuyển dần sang Rust trong `core/`. Thuộc tính độc lập UI và việc backend sở hữu execution/policy/persistence vẫn giữ nguyên.
 
 ## D-02 — State machine tường minh và event sourcing có phạm vi
 
@@ -392,6 +394,41 @@ Quyết định này thay phần toolkit của D-35 cho client đích, và giữ
 - GPUI Kit còn non và ít tài liệu; các điểm vướng ghi ở trang kiến trúc.
 - fcitx5 và ibus-bamboo chưa kiểm gõ tiếng Việt.
 - Spike chỉ là khung và transcript, chưa phải client đầy đủ nên ngân sách ES-E01 phải đo lại ở mỗi pha.
+
+## D-37 — Chuyển lõi Fugue từ Go sang Rust theo mẫu strangler
+
+**Lựa chọn (chủ dự án, 2026-12-23; Fugue ADR 0005, epic FUG-565, ticket FUG-566):**
+
+- Lõi Fugue chuyển dần từ Go sang **Rust** theo từng module (mẫu strangler) trong một Cargo workspace độc lập tại `core/` (tách riêng khỏi `desktop-gpui/`).
+- **Quy ước đặt tên thư mục (chủ dự án chốt):** thư mục crate dưới `core/crates/` bỏ tiền tố `fugue-` (ví dụ `core/crates/rpc`, `core/crates/proto`, `core/crates/hostd`, `core/crates/mcp-bridge`, và về sau là `platform`, `config`, `kernel`, `crypto`, `storage`, `codec`, `vault`, `domains/*`, `app`), còn tên package Cargo giữ tiền tố `fugue-` (`fugue-rpc`, `fugue-proto`, `fugue-hostd`, `fugue-mcp-bridge`, …) để tránh đụng tên.
+- **Host API và proto không đổi:** Connect qua HTTP/2 trên Unix socket và `proto/fugue/*/v1` giữ nguyên, nên `desktop-gpui/`, `pkg/client` (Go) và TUI tiếp tục hoạt động bình thường trong suốt quá trình chuyển đổi.
+- **`fugue serve` (`fugue-hostd`) vẫn là process riêng.** Phương án nhúng lõi vào cùng process của app GPUI bị bác bỏ vì làm vòng đời lõi gắn chặt vào cửa sổ app, mất mô hình app-idle-grace và mất khả năng dùng chung cho nhiều client.
+- **Các quy tắc chuyển đổi:**
+  - (a) Các ticket tối ưu SQLite và log (`FUG-560`..`FUG-564`) hạ cánh trên Go trước để bản port Rust kế thừa thẳng migration đã tối ưu, không phải port hai lần.
+  - (b) Ưu tiên crate ổn định, dùng rộng rãi; ghim phiên bản chính xác (`=`); bọc mỗi dependency cốt lõi sau một module mỏng do Fugue sở hữu (`fugue-rpc` cho `connectrpc` + `buffa`/`buffa-types`, `fugue-mcp-bridge` cho `rmcp`) để có thể đổi thư viện bên thứ ba hoặc pre-1.0.
+  - (c) Vector trung lập ngôn ngữ trong các thư mục `testdata/` và bài drill hộp đen `cmd/fugue` chứng minh tương đương theo `docs/ports.md`; module Go chỉ được nghỉ hưu sau khi bản Rust đạt cùng bộ vector.
+  - (d) Port của `crypto`, `vault` và `sandbox` bắt buộc có phê duyệt tường minh của chủ dự án theo `docs/ports.md`.
+  - (e) Authorization vẫn nằm ở các host service và được cưỡng chế giống hệt trong Rust (không bao giờ ở client).
+  - (f) Dependency mới tuân theo `docs/dependencies.md` (danh sách license cho phép và nhãn `gate-change-approved` khi đổi file gate).
+- **Ràng buộc đặc tả lưu trữ:** [storage và bảo mật payload](/dev-kit/core-harness/storage-security) (`journal_mode=DELETE`, `synchronous=FULL`, không dùng WAL ở v1) tiếp tục ràng buộc tầng storage của Rust cho đến khi `FUG-564` thay đổi đặc tả.
+
+Quyết định này thay thế lựa chọn ngôn ngữ Go của D-01 (nhưng vẫn giữ thuộc tính độc lập UI của D-01), cùng các câu "lõi Go giữ nguyên / chỉ có Go" trong D-36 (Fugue ADR 0004) và `AGENTS.md`. Các quyết định D-29 (lõi all-in-one), D-30 (Host API Connect/protobuf) và D-36 (client đích GPUI) vẫn giữ hiệu lực.
+
+**Lý do:**
+
+- Thống nhất một ngôn ngữ trên toàn sản phẩm Fugue: client `desktop-gpui/` (~42k dòng) đã là Rust, trong khi lõi Go hiện có ~196k dòng viết tay (cùng ~60k dòng `pkg/pb` sinh tự động, ~215k dòng test, 27 file proto, 41 SQL migration và 139 fixture `testdata/`).
+- Mẫu strangler giữ an toàn cho việc dùng hằng ngày và các bài kiểm chứng hộp đen thay vì viết lại một lần.
+
+**Không chọn:**
+
+- Giữ Go lâu dài: phải duy trì hai ngôn ngữ trên Fugue; chủ dự án ưu tiên một ngôn ngữ duy nhất.
+- Nhúng lõi vào process GPUI: làm vòng đời lõi phụ thuộc cửa sổ app, mất app-idle-grace và mất chia sẻ nhiều client.
+- Viết lại toàn bộ một lần (big-bang): không có lưới an toàn, làm đứt mạch dùng hằng ngày và kiểm chứng.
+
+**Chi phí chấp nhận:**
+
+- Hai bản lõi (Go và Rust) tồn tại song song tạm thời cho đến khi từng module Go được thay thế xong.
+- Cần thêm cấu hình build/CI cho workspace `core/` (tách riêng với `desktop-gpui/` để không kéo dependency GUI vào binary host).
 
 ## So sánh với các harness bên ngoài
 
