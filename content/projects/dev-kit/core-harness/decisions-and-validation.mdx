@@ -410,7 +410,7 @@ Quyết định này thay phần toolkit của D-35 cho client đích, và giữ
   - (d) Port của `crypto`, `vault` và `sandbox` bắt buộc có phê duyệt tường minh của chủ dự án theo `docs/ports.md`.
   - (e) Authorization vẫn nằm ở các host service và được cưỡng chế giống hệt trong Rust (không bao giờ ở client).
   - (f) Dependency mới tuân theo `docs/dependencies.md` (danh sách license cho phép và nhãn `gate-change-approved` khi đổi file gate).
-- **Ràng buộc đặc tả lưu trữ:** [storage và bảo mật payload](/dev-kit/core-harness/storage-security) (`journal_mode=DELETE`, `synchronous=FULL`, không dùng WAL ở v1) tiếp tục ràng buộc tầng storage của Rust cho đến khi `FUG-564` thay đổi đặc tả.
+- **Ràng buộc đặc tả lưu trữ:** [storage và bảo mật payload](/dev-kit/core-harness/storage-security) (`journal_mode=DELETE`, `synchronous=FULL`, không dùng WAL ở v1) tiếp tục ràng buộc tầng storage của Rust cho đến khi `FUG-564` thay đổi đặc tả. `FUG-564` (2026-12-29) đã đổi: Rust host dùng `wal` với `synchronous=FULL` (storage-security v0.14).
 
 Quyết định này thay thế lựa chọn ngôn ngữ Go của D-01 (nhưng vẫn giữ thuộc tính độc lập UI của D-01), cùng các câu "lõi Go giữ nguyên / chỉ có Go" trong D-36 (Fugue ADR 0004) và `AGENTS.md`. Các quyết định D-29 (lõi all-in-one), D-30 (Host API Connect/protobuf) và D-36 (client đích GPUI) vẫn giữ hiệu lực.
 

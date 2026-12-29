@@ -7,6 +7,8 @@ description: Quyết định G-03 cho execution store, protected payload, khóa,
 
 Trạng thái: **v0.13 đề xuất, ngày 2026-11-23, chờ chủ dự án duyệt** (Fugue FUG-37: §10 đánh dấu mục S-E chạy ở giai đoạn A và mục chỉ của native sang C, theo caller production hiện có); foundation decision v0.12. **Thiết kế G-03 đã chốt**; evidence (migration, tests, fault injection) còn chờ implementation và được liệt kê ở [mục 10](#10-evidence-để-đóng-g-03). Semantics của stream, admission và recovery ở [event storage và recovery](/dev-kit/core-harness/event-storage-recovery); trang này chốt cách lưu và bảo vệ chúng.
 
+**v0.14 (2026-12-29, FUG-564):** Rust host dùng write-ahead log với `synchronous=FULL` (thay "không dùng WAL ở v1"); thêm luật cho file sidecar, checkpoint và việc làm trống log sau khi xóa bí mật (§2, §7, S-E03). Go host đã đóng băng và giữ `journal_mode=DELETE`.
+
 ## 1. Quyết định của người dùng
 
 | ID | Quyết định | Hệ quả bắt buộc |
@@ -18,11 +20,28 @@ Trạng thái: **v0.13 đề xuất, ngày 2026-11-23, chờ chủ dự án duy�
 
 ## 2. Database và độ bền
 
-Dùng chung `devkit.db` hiện hữu (`internal/storage.Open`: modernc SQLite, một connection, `journal_mode=DELETE`, file `0600`). Mọi transition của coordinator là `BEGIN IMMEDIATE … COMMIT` trên connection đó; transaction ngắn, không chờ I/O ngoài DB.
+Dùng chung `devkit.db` hiện hữu (`internal/storage.Open`: modernc SQLite, một connection, file `0600`; Rust host: `journal_mode=wal`, Go host đã đóng băng: `DELETE`; luôn `synchronous=FULL`). Mọi transition của coordinator là `BEGIN IMMEDIATE … COMMIT` trên connection đó; transaction ngắn, không chờ I/O ngoài DB.
 
-- Execution store MUST kiểm tra lúc mở rằng `PRAGMA synchronous` là `FULL` (2) và `journal_mode` là `delete`; khác thì không mở execution writer (fail closed, vendor path không đổi). Commit-before-dispatch dựa vào bảo đảm này.
-- Không đổi sang WAL ở v1: WAL thêm file sidecar ngoài quyền `0600` đã chốt cho database.
+- Lúc mở, store MUST kiểm tra `PRAGMA synchronous` là `FULL` (2), và `journal_mode` là `wal` (hoặc `delete` theo §2.1); khác thì không mở (fail closed). Commit-before-dispatch dựa vào bảo đảm này.
+- `synchronous=NORMAL` **không được phép**: trong WAL, `NORMAL` chỉ flush khi checkpoint, nên mất điện có thể mất commit đã xác nhận (event, receipt, lệnh đã giao cho vendor). `FULL` flush log ở mỗi commit, bền ngang rollback journal.
 - Bảng `exec_*` thuộc **storage kernel và execution store package** (package chốt ở G-01), khai báo prefix `exec_` trong `tableOwners` của `internal/arch/tables_test.go`. Package khác đọc qua API của owner.
+
+### 2.1 Khi không dùng được WAL
+
+WAL cần khoá độc quyền lúc chuyển mode và cần shared memory (`-shm`). Nếu chuyển không được (chương trình khác đang giữ file, file system không hỗ trợ), store **ở lại `delete` với `synchronous=FULL`**, ghi một dòng log và thử lại ở lần khởi động sau. Từ chối mở sẽ làm app không dùng được ở nơi đang chạy tốt, mà không được thêm gì: `delete` bền như `wal`, chỉ ghi nhiều hơn. Không mode nào khác được chấp nhận. Filesystem mạng vẫn bị từ chối như §9.
+
+### 2.2 File sidecar
+
+- `fugue.db-wal`, `fugue.db-shm` và `fugue.db-journal` MUST là file thường của user hiện tại, không phải symlink; store kiểm tra trước khi mở, giống file database. Quyền là `0600`: SQLite tạo sidecar theo quyền của database, và sidecar còn sót được siết lại trước khi mở.
+- SQLite không gắn một log với database của nó. Vì vậy: dừng sạch không để lại sidecar; restore mang sidecar đi cùng database cũ trước khi đặt bản sao vào; không ai được thay `fugue.db` bằng tay khi còn `-wal`. Log đặt nhầm bằng tay nằm ngoài bảo đảm (như một hot journal đặt nhầm hiện nay).
+- Ai chép hoặc đo `fugue.db` MUST kèm sidecar, dùng backup API của SQLite, hoặc làm sau checkpoint. Bản sao lưu do Fugue tạo ở mode `delete`, một file.
+- Host cũ hơn (bản chỉ biết `delete`, kể cả Go host) đặt lại `journal_mode=DELETE` khi mở; SQLite gộp log vào database trước, kể cả log còn sót sau crash.
+
+### 2.3 Checkpoint
+
+- `wal_autocheckpoint=1000` trang và `journal_size_limit=16 MiB`.
+- Chương trình ngoài giữ một read snapshot làm checkpoint không đi tiếp được và log lớn dần cho tới khi nó đóng; host không chặn được điều này. Mỗi lần chờ tối đa `busy_timeout` (5 s).
+- Dừng sạch chạy `wal_checkpoint(TRUNCATE)` rồi đóng; khởi động cũng chạy một lần (cho trường hợp bị kill).
 
 ## 3. Logical DDL
 
@@ -91,9 +110,15 @@ Commit unknown (lỗi driver hoặc I/O sau khi gửi `COMMIT`): coordinator d�
 ## 7. Xóa, export và backup
 
 - **Xóa session**: một owner transaction ghi `exec_purges`, ghi đè `wrapped_key` bằng `zeroblob` cùng độ dài rồi DELETE, đặt `shredded_at`; sau đó xóa payloads, events, projections của session. Ghi đè trước khi xóa để page trong file DB không còn wrapped key. Không bật `secure_delete` toàn DB.
+- **Log sau khi xóa (WAL)**: sau commit, page cũ vẫn nằm trong `-wal` và trong file database cho tới khi checkpoint. Thay đổi nào xóa hoặc ghi đè thứ không được tìm lại MUST chạy `wal_checkpoint(TRUNCATE)` sau commit. Kết quả busy nghĩa là **chưa xong**: store thử lại sau mỗi lần gọi tiếp theo, khi dừng và ở lần khởi động sau. Các nơi áp dụng:
+  - purge một session (wrapped session key): trả `unavailable` cho tới khi log đã trống; chạy lại purge là an toàn;
+  - cập nhật và xóa: secret record, kết nối database, cấu hình SSH (thao tác vẫn báo thành công, việc làm trống log được thử lại);
+  - keyring trong `vault_meta`: hiện Rust host chỉ insert một lần; khi thêm đổi password hoặc đổi recovery key MUST theo luật này;
+  - `exec_session_keys` ở giai đoạn C MUST theo luật này.
+  - Không áp dụng cho dữ liệu không niêm phong (workspace memory, lịch sử database): chế độ `delete` cũng không hứa ghi đè chúng.
 - **Xóa một run riêng lẻ**: không có ở v1, vì sẽ làm gãy context chain của session.
 - **Export**: v1 chỉ export control metadata để chẩn đoán (không payload). Export payload cần thiết kế scope/redaction riêng.
-- **Backup / phục hồi**: backup của `devkit.db` chứa ciphertext và wrapped key. Phục hồi một backup cũ có thể đưa lại session đã xóa. Crypto-shred không chạm tới backup, snapshot hệ điều hành, phần còn sót của journal đã xóa hoặc vùng nhớ flash; UI xóa session MUST nói rõ giới hạn này.
+- **Backup / phục hồi**: backup của `devkit.db` chứa ciphertext và wrapped key. Phục hồi một backup cũ có thể đưa lại session đã xóa. Crypto-shred không chạm tới backup, snapshot hệ điều hành, phần còn sót của journal đã xóa, của log đã cắt ngắn hoặc vùng nhớ flash; UI xóa session MUST nói rõ giới hạn này.
 
 ## 8. Vault observation owner API
 
@@ -125,7 +150,7 @@ Từ v0.13 (đề xuất): ở giai đoạn A, phiên vendor và team lưu qua `
 | --- | --- | --- |
 | **S-E01** | Atomicity | Fault injection giữa từng bước trong transaction (payload, event, projection, receipt, admission); sau mở lại không có trạng thái commit một phần. Giai đoạn A: transaction của vendor store (event, payload, projection). Giai đoạn C: receipt và admission của `exec_*` |
 | **S-E02** (C) | Read-back | Driver trả lỗi sau COMMIT thành công và sau COMMIT thất bại; read-back phân biệt đúng, không dispatch trùng |
-| **S-E03** | Durability pragmas | Test mở store với `synchronous` hoặc `journal_mode` khác bị từ chối |
+| **S-E03** | Durability pragmas | `synchronous` khác `FULL` hoặc `journal_mode` ngoài `wal`/`delete` bị từ chối; database `delete` được chuyển sang `wal`; khi chương trình khác giữ file thì ở lại `delete`; purge khi có reader không báo xong và không còn bytes sau khi thử lại; host chỉ biết `delete` mở được dữ liệu sau dừng sạch và sau kill |
 | **S-E04** | Append-only | UPDATE/DELETE ngoài purge bị trigger chặn; purge xóa đúng session. Giai đoạn A: bảng `vendor_*`. Giai đoạn C: bảng `exec_*` |
 | **S-E05** | Crypto-shred | Sau purge, file DB không chứa bytes của wrapped key; payload không mở được kể cả khi vault mở. Giai đoạn A: `vendor_session_keys`. Giai đoạn C: `exec_session_keys` |
 | **S-E06** (C) | Codec | Duplicate key, unknown field, field order, codec version khác: đúng conflict/receipt |

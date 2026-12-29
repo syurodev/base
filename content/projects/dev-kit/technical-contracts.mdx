@@ -418,7 +418,9 @@ Storage file boundary:
 
 - SQLite được mở với `journal_mode=DELETE`, `foreign_keys=ON`,
   `busy_timeout=5000` và file permission `0600`
-  (`internal/storage/sqlite.go`).
+  (`internal/storage/sqlite.go`, Go host). Rust host dùng `journal_mode=wal`
+  với `synchronous=FULL`: xem
+  [storage-security §2](/dev-kit/core-harness/storage-security).
 - Contract này nói về application-layer encryption + restricted file mode,
   không đồng nghĩa full-disk encryption.
 
