@@ -33,7 +33,7 @@ WAL cần khoá độc quyền lúc chuyển mode và cần shared memory (`-shm
 ### 2.2 File sidecar
 
 - `fugue.db-wal`, `fugue.db-shm` và `fugue.db-journal` MUST là file thường của user hiện tại, không phải symlink; store kiểm tra trước khi mở, giống file database. SQLite tạo sidecar theo quyền của database (`0600`); `-wal` và `-shm` còn sót được siết lại `0600` trước khi mở, còn `-journal` chỉ được kiểm tra, không siết quyền.
-- SQLite không gắn một log với database của nó. Vì vậy: dừng sạch không để lại sidecar, trừ khi chương trình khác đang mở file (khi đó `-wal` còn lại nhưng đã trống); restore mang sidecar đi cùng database cũ trước khi đặt bản sao vào; không ai được thay `fugue.db` bằng tay khi còn `-wal`. Log đặt nhầm bằng tay nằm ngoài bảo đảm (như một hot journal đặt nhầm hiện nay).
+- SQLite không gắn một log với database của nó. Vì vậy: dừng sạch không để lại sidecar, trừ khi chương trình khác đang mở file. Khi đó `-wal` còn lại: đã trống nếu chương trình đó chỉ mở, chưa trống nếu nó đang giữ một read transaction; restore mang sidecar đi cùng database cũ trước khi đặt bản sao vào; không ai được thay `fugue.db` bằng tay khi còn `-wal`. Log đặt nhầm bằng tay nằm ngoài bảo đảm (như một hot journal đặt nhầm hiện nay).
 - Ai chép hoặc đo `fugue.db` MUST kèm sidecar, dùng backup API của SQLite, hoặc làm sau checkpoint. Bản sao lưu do Fugue tạo ở mode `delete`, một file.
 - Host cũ hơn (bản chỉ biết `delete`, kể cả Go host) đặt lại `journal_mode=DELETE` khi mở; SQLite gộp log vào database trước, kể cả log còn sót sau crash.
 
