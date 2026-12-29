@@ -130,7 +130,8 @@ module mới.
 mã hóa bằng vault DEK qua versioned crypto envelope **trước khi** persist.
 Không dùng SQLCipher hay full-database encryption trong phase hiện tại. File
 permission `0600`, `journal_mode=DELETE`, và `MaxOpenConns(1)` bổ sung defense
-in depth.
+in depth. (Rust host từ FUG-564 dùng WAL với sidecar `0600`: xem
+[storage-security §2](/dev-kit/core-harness/storage-security).)
 
 **Context:** Local-first MVP cần encrypt credentials và note body mà không phụ
 thuộc native SQLCipher build (cgo, cross-compile complexity). Nhiều metadata
