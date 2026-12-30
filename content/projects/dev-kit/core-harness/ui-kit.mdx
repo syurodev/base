@@ -5,6 +5,8 @@ description: H-51 — bộ component dùng chung của desktop app (Electron t�
 
 # UI kit
 
+**v0.12 (2026-12-30), chủ dự án duyệt 2026-12-30:** shimmer cho chữ báo agent đang làm trong transcript (§3.7, UK-E17).
+
 Trạng thái: **v0.11 (2026-12-01), chủ dự án duyệt 2026-12-01 (base-doc PR #80)** ([D-35](/dev-kit/core-harness/decisions-and-validation)): app chuyển sang Electron ([desktop shell](/dev-kit/core-harness/desktop-shell)). Lớp 1 của trang này (token, đặc tả component, hành vi chung) giữ nguyên và là spec cho kit React trong `desktop/src/kit`, dựng trên Base UI và Tailwind v4 (ES-07). Mọi ghi chú về Gio (§3.0, các luật Gio ở §6, spike §9, các giới hạn như không letter-spacing, không tính năng OpenType, không blur) là lịch sử của app Gio và không ràng buộc kit Electron; mục nào được nới khi port thì sửa trong lần port đó. Lớp 2 (hướng dẫn viết trên toolkit) chuyển thành hướng dẫn kit React trong repo Fugue. **v0.10 (2026-11-30), đề xuất, chờ chủ dự án duyệt, Fugue FUG-134:** item Menu có thêm `Warning` (chữ và icon dùng màu trạng thái cảnh báo có sẵn) và `Tooltip` (hiện sau độ trễ hover của §6.7 khi dòng đó là dòng đang trỏ), và ComposerChip có thêm `Warning`; không token mới (§6.15). **v0.9 (2026-11-29), chủ dự án duyệt (base-doc PR #66), Fugue FUG-113**: thêm FilterBar và CompareView, item Menu `Danger` và icon `list-filter` (§6.32). **v0.8 (2026-11-28), đã duyệt** (chủ dự án, Fugue FUG-104, base-doc PR #52): control đầy đặn hơn, thang 24/28/32/36 với mặc định 32 dp và thêm cỡ `xs` cho control nằm trong hàng (§3.4); mọi control trong một form cùng chiều cao, bo góc và padding (§4.6); scrim đậm hơn ở chế độ tối (§3.5); chuyển động mở đóng của lớp nổi áp cho cả lớp như một khối (§3.7). Bổ sung v0.8 (2026-11-28, chủ dự án đã duyệt, Fugue FUG-107): danh sách xổ xuống của control dạng field (Select, Combobox) rộng tối thiểu bằng khung field, thẳng mép trái và thẳng cột chữ với giá trị trong ô; Menu mở từ nút giữ luật cũ (§6.13, §6.14, §6.15). Bổ sung v0.8 (2026-11-28, chủ dự án đã duyệt, Fugue FUG-108 và FUG-109): Status Bar 24 dp, header slot 32 dp, ScrollArea không cắt vòng focus; nút trên khung app hiện focus bằng nền hover thay cho vòng focus (§3.4, §4.1, §6.3). Chữ giữ nguyên ở §3.3. **v0.7 (2026-11-25), chủ dự án duyệt sau khi dùng thử bản build (Fugue FUG-74, PR #255)**: token chuyển động nhanh theo kiểu macOS, hover và nhấn hiện ngay rồi mờ đi theo Exit, nội dung mờ dần hiện ra theo Snappy, nhanh hơn phần di chuyển (§3.7). **v0.6 đề xuất, ngày 2026-11-23, chờ chủ dự án duyệt** (bỏ nguồn tham khảo bên ngoài; giữ WCAG và asset đóng gói; token, số đo và luật không đổi). Bản đã duyệt gần nhất là v0.5. **v0.3, ngày 2026-11-15, đã duyệt** (chủ dự án, 2026-11-15, base-doc PR #15). v0.2 đã duyệt (chủ dự án, 2026-11-15, base-doc PR #14). Số đo ở §3 đã đối chiếu với các chuẩn ở §13. v0.2 ghi kết quả spike (§9): giữ mọi token chữ, chốt giá trị màu tương tác, thêm bóng nhẹ cho lớp nổi, chốt Lucide, và thêm các luật Gio mà spike tìm ra ở §6. v0.3 đổi phong cách theo lựa chọn của chủ dự án sau khi xem gallery của F10.9 (§3.8): bo góc lớn hơn, nền tông màu thay cho viền, viền nhạt, nhấn co lại, vòng focus cách mép, control tắt mờ đi, và mọi component có chuyển động phù hợp (§3.7). Mật độ của IDE (chiều cao control, cỡ chữ) giữ nguyên. Cập nhật 2026-11-18 (chủ dự án duyệt): tab `document` ở §6.22 đổi từ gạch chân sang viên bo nền như tab `mode`, nút đóng nhỏ chỉ hiện khi cần, và tab có icon tùy chọn. Trang này là lớp 1 của tài liệu UI: nói **cái gì** mỗi component phải làm, không nói cách viết trên Gio. Cách viết trên Gio (lớp 2) là hướng dẫn trong repo Fugue, viết sau spike (§9) từ code thật. Lớp 3 là gallery, doc comment và test (§8). **v0.4 (2026-11-21), đã duyệt** (chủ dự án, base-doc PR #23; Q-173 A ngày 2026-11-21): hàng vạch bo tròn `LineRow` (§3.9) và Progress hai cấp vẽ bằng vạch, tông theo mức (§6.5), theo yêu cầu và mock chủ dự án đã xem cho thanh quota; UK-E12. **v0.5 (2026-11-21), đã duyệt** (chủ dự án): icon file và thư mục lấy từ bộ Symbols (vscode-symbols, MIT), tô một màu theo theme (§6.1); UK-E13.
 
 Bố cục khung app (rail, sidebar nhiều project, khung chia đôi, panel đồng hành) và hợp đồng module (tham chiếu `fugue://`, card view, item `module_action`) thuộc các trang khác, viết sau spike. Trang này chỉ định nghĩa phần nền mà khung và module lắp ráp từ đó.
@@ -204,6 +206,32 @@ Luật chung:
 - **Giảm chuyển động** (UK-04): đổi tức thì, không ripple, không co khi nhấn, không shimmer; spinner thành chấm đứng yên kèm chữ. Trạng thái cuối giống hệt.
 - Co khi nhấn quay quanh tâm control bằng phép biến đổi affine. Vùng sự kiện không co theo, để con trỏ ở sát mép không làm hover nhấp nháy.
 - Không blur: Gio không có blur, nên lớp nổi dùng nền đặc `SurfaceRaised` và `elevation.float` (§3.6), không dùng nền mờ kính.
+
+**Chữ đang làm trong transcript (v0.12)**
+
+Mục đích: nhìn vào là biết agent còn chạy, chưa treo, khi chưa có nội dung mới để xem. Dải sáng quét ngang trên chữ, không spring.
+
+| Hàng | Shimmer phần nào | Không shimmer |
+| --- | --- | --- |
+| Dòng sống cuối lượt, gồm dòng sống trong màn subagent | Nhãn host gửi ("Requesting…") | Số token |
+| Suy nghĩ đang viết | Tiêu đề | Thân suy nghĩ, số token |
+| Compaction đang chạy | Tiêu đề | Thời gian đã chạy |
+| Nhóm việc đang chạy | Tiêu đề (bước hiện tại) | Hàng tool trong nhóm, nhãn lỗi |
+
+- **Nhiều nhất một chỗ trong bốn loại trên.** Có dòng sống thì chỉ dòng sống. Không có thì hàng đang chạy nằm thấp nhất trong ba loại còn lại.
+- **Đang chờ user** (approval, câu hỏi), **mất kết nối** hoặc **vault khoá** thì không shimmer: agent không làm gì, hoặc trạng thái "đang chạy" có thể đã cũ.
+- Chấm đang chạy giữ nguyên. Giảm chuyển động (UK-04) thì chữ đứng yên và chấm là dấu hiệu duy nhất.
+- Chỉ xin frame khi có chữ đang shimmer và hàng đó được vẽ. Lượt xong thì dừng.
+- Thẻ team, thẻ subagent và chip file đang xử lý đã có shimmer riêng, giữ nguyên, không tính vào giới hạn một chỗ.
+- Không shimmer: chữ trả lời đang stream, hàng tool, bước plan, số liệu, diff, khối đã xong, dòng "subagent còn chạy" giữa hai lượt.
+
+Các cách đã cân nhắc:
+
+- *Chỉ dòng sống:* tốn ít frame nhất, nhưng suy nghĩ, compaction và nhóm việc chạy lâu trông như đứng yên khi không có dòng sống.
+- *Bốn loại hàng, một chỗ một lúc (**chủ dự án chọn, 2026-12-30**):* đủ dấu hiệu, chi phí có trần.
+- *Thêm hàng tool và bước plan như bản Electron:* nhiều tool song song thành nhiều dải sáng cùng quét, và thẻ plan cũ còn bước dở có thể shimmer mãi.
+
+Người làm tự quyết: tên và chỗ đặt hàm trong `ui-kit` (dựng trên `ShimmerText` của gpui-component), id ổn định cho từng chỗ, cách store tính hàng được shimmer.
 
 ### 3.8 Phong cách (v0.3)
 
@@ -685,6 +713,7 @@ v0.3 (§3.8) áp vào phần "Button và gallery" trước khi merge: token bo g
 | **UK-E14** | Cỡ control và form (v0.8): token `size.control` đúng 24/28/32/36; Button, IconButton, TextField, Select, Combobox và SegmentedControl đo đúng chiều cao ở mỗi cỡ; trong một dialog `form`, mọi field rộng bằng cột của form, Select chưa chọn không co và hiện chữ gợi ý, nút chân dialog cao bằng ô nhập; control `xs` trong row 28, tab 32 và header 32 (header 30 trước FUG-108) không chạm mép và vòng focus không bị cắt; shot gallery và shot dialog New session ở sáng và tối, ở 90%, 100% và 125% |
 | **UK-E15** | Lớp nổi chuyển động như một khối (v0.8): ở độ hiện dở khi mở và khi đóng, thân và chân của dialog mờ và co cùng khung (Fugue `TestDialogBodyAndFooterFadeAndScaleWithChrome`); menu của Select mở trong dialog đã mở xong không bị mờ (`TestDialogSettledSelectMenuNotDimmed`); `Scrim` theo chế độ đúng §3.5 |
 | **UK-E16** | Focus trong bar, header và vùng cuộn (v0.8, FUG-108 và FUG-109): control `xs` trong Status Bar 24 và header slot 32 không tràn band, vòng focus trong header slot không bị island cắt; control tràn cột trong ScrollArea giữ đủ vòng focus hai bên, clip theo trục cuộn giữ nguyên; nút trên khung app có focus bàn phím thì không vẽ vòng mà hiện wash hover, hay `SelectedFocusWash` khi đang bật, với độ chênh so với lúc không focus ít nhất bằng một bước hover; shot sáng và tối |
+| **UK-E17** | Chữ đang làm (v0.12): chỉ hàng đủ điều kiện theo §3.7 shimmer; nhiều nhất một chỗ trong bốn loại hàng; đang chờ user, mất kết nối, vault khoá và giảm chuyển động thì không có shimmer và không xin frame; lượt xong thì dừng xin frame; shot sáng và tối; số đo CPU trong một lượt đang chạy, có và không có shimmer |
 
 ## 12. Phụ thuộc
 
