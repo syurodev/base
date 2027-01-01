@@ -5,13 +5,13 @@ description: H-63 — agent mở màn hình của app và điền sẵn form cho
 
 # Agent mở màn hình và điền sẵn form
 
-Trạng thái: **v0.1 (2026-12-13), chủ dự án duyệt các quyết định ở FUG-300 (2026-12-13); v0.2 (2026-12-13), PM duyệt 2026-12-13 theo uỷ quyền của chủ dự án, sau review độc lập PR #126.** Fugue FUG-300 và FUG-301. Mảng H-63 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map). Dùng tool MCP của Fugue theo [vendor runtime](/dev-kit/core-harness/vendor-runtime) VR-13, event stream và principal `session` của [Host API](/dev-kit/core-harness/host-api), policy của [interaction](/dev-kit/core-harness/interaction). Người dùng đầu tiên: [cấu hình SSH](/dev-kit/core-harness/ssh) (H-62), kho secret, [module Database](/dev-kit/core-harness/database) (H-59). Phần việc: H-63a là trang này, H-63b là tool và registry phía host (FUG-302), H-63c là bên nhận ở desktop và các module đầu tiên (FUG-303).
+Trạng thái: **v0.1 (2026-12-13), chủ dự án duyệt các quyết định ở FUG-300 (2026-12-13); v0.2 (2026-12-13), PM duyệt 2026-12-13 theo uỷ quyền của chủ dự án, sau review độc lập PR #126.** Fugue FUG-300 và FUG-301. Mảng H-63 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map). Dùng tool MCP của Fugue theo [vendor runtime](/dev-kit/core-harness/vendor-runtime) VR-13, event stream và principal `session` của [Host API](/dev-kit/core-harness/host-api), policy của [interaction](/dev-kit/core-harness/interaction). Người dùng đầu tiên: [cấu hình SSH](/dev-kit/core-harness/ssh) (H-62), kho secret, [module Database](/dev-kit/core-harness/database) (H-59). Phần việc: H-63a là trang này, H-63b là tool và registry phía host (FUG-302), H-63c là bên nhận ở desktop và các module đầu tiên (FUG-303). **v0.3 (2027-01-01), chủ dự án duyệt:** thêm lớp điều khiển UI chung cho mọi module (§14, UIA-23 đến UIA-32). Chưa có code.
 
 ## 1. Mục đích và phạm vi
 
 > **2027-01-01, chủ dự án duyệt:** [Agent điều khiển module Database](/dev-kit/core-harness/database-agent) cho agent lưu, xoá và test kết nối bằng tool riêng của module có thẻ duyệt. Lớp UI ở trang này vẫn không làm những việc đó.
 >
-> **v0.3 đề xuất (2027-01-01), chờ duyệt:** [§14](#14-lớp-điều-khiển-ui-chung-v03) mở rộng ba tool thành lớp điều khiển UI chung cho mọi module.
+> **v0.3 (2027-01-01), chủ dự án duyệt:** [§14](#14-lớp-điều-khiển-ui-chung-v03) mở rộng ba tool thành lớp điều khiển UI chung cho mọi module.
 
 User nói với agent: "tạo kết nối database mới tới bản replica staging qua bastion". Agent mở đúng màn hình, điền những gì nó biết, và **user hoàn tất rồi bấm Save**. Agent chỉ **điền sẵn bản nháp**; nó không lưu, không thấy secret và không bấm được gì khác.
 
