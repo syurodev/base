@@ -133,6 +133,19 @@ Fingerprint và mọi chuỗi do server gửi chỉ hiện dạng text, đã b�
 - **`SshConfigPicker`**: dropdown các cấu hình, nút "..." mở màn quản lý và nút copy. Form kết nối Database (tab SSH/SSL) dùng nó.
 - Trường passphrase và mật khẩu chỉ ghi: không điền sẵn, xoá sau khi Save, `autocomplete=off`. Cảnh báo (không chặn): file khoá có quyền rộng hơn `0600`.
 
+### 9.1 Đăng ký với lớp điều khiển UI
+
+Theo [agent-ui §3.3](/dev-kit/core-harness/agent-ui#33-màn-của-từng-module) (chuyển từ trang đó sang ngày 2027-01-01, nội dung không đổi). Màn `ssh.config`, tạo mới hoặc sửa:
+
+| Field | Ghi chú |
+| --- | --- |
+| `name` | |
+| `host`, `port`, `user`, `auth`, `key_path`, `proxy_jump` | `role = endpoint`. `auth` nhận `KEY_FILE`, `AGENT`, `PASSWORD`; chọn `PASSWORD` chỉ đặt kiểu xác thực. `key_path` chỉ là đường dẫn (SSH-02). `proxy_jump` là tên một cấu hình thấy được trong workspace, giữ luật một cấp (SSH-06) |
+| `save_mode` | Chỉ `NEVER` hoặc `UNTIL_RESTART` |
+| `scope` | Chỉ `Workspace` |
+
+Passphrase và mật khẩu là ô `user_only`. Validator là luật lưu ở §3 (SSH-16). Host key lạ vẫn phải do user Trust (SSH-04).
+
 ## 10. Luồng dữ liệu
 
 1. Database cần mở kết nối có cấu hình SSH và gọi `Forward(ctx, configID, workspaceId, dbHost, dbPort)`.
