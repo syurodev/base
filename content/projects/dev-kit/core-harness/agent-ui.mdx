@@ -5,7 +5,7 @@ description: H-63 — agent mở màn hình của app và điền sẵn form cho
 
 # Agent mở màn hình và điền sẵn form
 
-Trạng thái: **v0.1 (2026-12-13), chủ dự án duyệt các quyết định ở FUG-300 (2026-12-13); v0.2 (2026-12-13), PM duyệt 2026-12-13 theo uỷ quyền của chủ dự án, sau review độc lập PR #126.** Fugue FUG-300 và FUG-301. Mảng H-63 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map). Dùng tool MCP của Fugue theo [vendor runtime](/dev-kit/core-harness/vendor-runtime) VR-13, event stream và principal `session` của [Host API](/dev-kit/core-harness/host-api), policy của [interaction](/dev-kit/core-harness/interaction). Phần việc: H-63a là trang này, H-63b là tool và registry phía host (FUG-302), H-63c là bên nhận ở desktop và các module đầu tiên (FUG-303). **v0.3 (2027-01-01), chủ dự án duyệt:** thêm lớp điều khiển UI chung cho mọi module (§14, UIA-23 đến UIA-32). **v0.4 (2027-01-01), chủ dự án duyệt:** vòng đời của `fugue_ui_request`, báo lại phần user đã sửa, màn được tự đọc gì (UIA-33 đến UIA-38). **v0.5 (2027-01-01), PM chốt theo uỷ quyền, từ yêu cầu của chủ dự án rằng lớp này dùng cho toàn app và mọi module sau:** `target` nhiều khoá thay `item_id`, kiểu field `multiline`, `list` và `secret_ref`, vai trò của field, kho kết quả và khung kết cục chung, thêm module không sửa lớp chung, trang này không chứa luật riêng của module nào (§3.3, §14, UIA-39 đến UIA-42). Phần v0.3 đến v0.5 chưa có code; §14 thắng khi khác các mục trước.
+Trạng thái: **v0.1 (2026-12-13), chủ dự án duyệt các quyết định ở FUG-300 (2026-12-13); v0.2 (2026-12-13), PM duyệt 2026-12-13 theo uỷ quyền của chủ dự án, sau review độc lập PR #126.** Fugue FUG-300 và FUG-301. Mảng H-63 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map). Dùng tool MCP của Fugue theo [vendor runtime](/dev-kit/core-harness/vendor-runtime) VR-13, event stream và principal `session` của [Host API](/dev-kit/core-harness/host-api), policy của [interaction](/dev-kit/core-harness/interaction). Phần việc: H-63a là trang này, H-63b là tool và registry phía host (FUG-302), H-63c là bên nhận ở desktop và các module đầu tiên (FUG-303). **v0.3 (2027-01-01), chủ dự án duyệt:** thêm lớp điều khiển UI chung cho mọi module (§14, UIA-23 đến UIA-32). **v0.4 (2027-01-01), chủ dự án duyệt:** vòng đời của `fugue_ui_request`, báo lại phần user đã sửa, màn được tự đọc gì (UIA-33 đến UIA-38). **v0.5 (2027-01-01), PM chốt theo uỷ quyền, từ yêu cầu của chủ dự án rằng lớp này dùng cho toàn app và mọi module sau:** `target` nhiều khoá thay `item_id`, kiểu field `multiline`, `list` và `secret_ref`, vai trò của field, kho kết quả và khung kết cục chung, thêm module không sửa lớp chung, trang này không chứa luật riêng của module nào (§3.3, §14, UIA-39 đến UIA-42). §14 thắng khi khác các mục trước. **v0.6 (2027-01-01), PM chốt theo uỷ quyền, khi viết code FUG-727 đến FUG-729:** giao bằng luồng `Watch` có kiểu thay cho topic `ui:`, mỗi yêu cầu tới đúng một cửa sổ; dấu xác nhận khi cất kết quả (UIA-43). Cách thêm một module nằm ở đầu file `core/crates/uiactions/src/lib.rs` của Fugue; trang này giữ lý do và quyết định. Phía app (GPUI) chưa có code (FUG-514).
 
 ## 1. Mục đích và phạm vi
 
@@ -33,7 +33,7 @@ User nhờ agent chuẩn bị một việc trong app. Agent mở đúng màn hì
 | UIA-04 | Registry nằm **ở host** (`internal/uiactions`) để host kiểm tra; desktop không quyết định màn nào hay trường nào hợp lệ. Mỗi màn có id, tiêu đề, module sở hữu, loại item (tuỳ chọn) và danh sách trường; mỗi trường có tên, kiểu, giới hạn byte và validator (§3) |
 | UIA-05 | **Trường secret không bao giờ được đăng ký**; host từ chối ngay khi đăng ký và lần nữa khi prefill, trước khi bất cứ thứ gì tới desktop (§3.2) |
 | UIA-06 | Host **từ chối** trường lạ, màn lạ và giá trị không qua validator hay giới hạn byte; không bao giờ lẳng lặng bỏ trường (§5) |
-| UIA-07 | Giao qua **topic `ui:<workspace_id>` của event stream**, theo phạm vi workspace của phiên và nêu phiên; không có cửa sổ nào đăng ký thì kết quả là `no_window` (§6, UIA-17) |
+| UIA-07 | Giao qua **luồng `UiActionsService.Watch`** (v0.6), theo phạm vi workspace của phiên và nêu phiên; không có cửa sổ nào mở luồng thì kết quả là `no_window` (§6, UIA-17) |
 | UIA-08 | Mọi thứ agent đặt vào form là **không tin cậy**: trường do agent điền có marker tới khi user sửa; ký tự điều khiển, bidi và ký tự định dạng vô hình được làm hiện thấy (§7) |
 | UIA-09 | Màn mở do agent có **banner nêu tên phiên** với nút Dismiss; **không có gì tự lưu**; điền sẵn vào form đang có chỉnh sửa chưa lưu thì **hỏi user trước** (§7) |
 | UIA-10 | Agent **không bao giờ** kích hoạt Save, Delete hay nút hành động nào khác; không có đường RPC nào từ `internal/uiactions` tới các thao tác đó (§8) |
@@ -43,9 +43,9 @@ User nhờ agent chuẩn bị một việc trong app. Agent mở đúng màn hì
 | UIA-14 | **Đổi endpoint do agent điền thì bỏ secret đã lưu.** Trường endpoint là field module đăng ký với `role` là `endpoint` hoặc `trust_anchor` (§14.2): mọi field quyết định secret được gửi tới đâu, bằng danh tính nào và tin vào đâu. Khi user lưu một item có sẵn mà ít nhất một trường endpoint còn giữ giá trị do agent điền và khác giá trị đã lưu, desktop gửi cờ `clear_secret` có sẵn: secret đã lưu bị bỏ, trừ khi user gõ secret mới trong cùng lần Save. Bảng đối chiếu hiện dòng "Secret đã lưu sẽ bị xoá vì nơi nhận do agent đổi". Chỉnh sửa do chính user gõ giữ hành vi hiện nay (§7) |
 | UIA-15 | **Prefill lên item có sẵn**: bản nháp áp cho form **tạo mới** hoặc cho form của item mà **chính phiên này** đã mở bằng `fugue_ui_open`; form của item có sẵn mà phiên khác hoặc user mở bị bảo vệ: luôn hỏi "Replace with the agent's draft?" dù form chưa dirty. Với form của item có sẵn, desktop hiện **bảng đối chiếu cũ → mới** cho từng trường agent đổi, trường endpoint tô nổi, kèm dòng "Secret đã lưu sẽ bị xoá vì nơi nhận do agent đổi" khi UIA-14 sẽ kích hoạt (§7) |
 | UIA-16 | **Trường agent không được điền hoặc bị hạn chế.** Module khai rõ ở registry; các nhóm sau bắt buộc ở mọi module: (a) nhãn môi trường, quyền của agent và tuỳ chọn tắt cảnh báo: `user_only`; (b) phạm vi: chỉ `Workspace`; (c) cách giữ secret: không chọn được mức giữ vĩnh viễn; (d) mức bảo vệ của kết nối: không được thấp hơn mặc định host tính cho **nơi nhận hiệu lực**. Nơi nhận hiệu lực lấy từ bản nháp, rồi từ item đang sửa; không có cả hai thì coi là nơi ngoài máy này. Máy này chỉ xét theo **chuỗi literal** `127.0.0.1`, `::1` hay `localhost`, và đi qua một kết nối trung gian thì không phải máy này. Bản nháp chạm nhóm (d) luôn qua `draft_validator` |
-| UIA-17 | **Giao qua topic `ui:<workspace_id>`, không buffer.** Mỗi yêu cầu mang hạn dùng và `request_id`; chỉ client `app` nhận, và chỉ **cửa sổ hoạt động gần nhất** của workspace xử lý (§6) |
+| UIA-17 | **Giao qua luồng `Watch`, không giữ lại cho cửa sổ mở sau.** Mỗi yêu cầu mang hạn dùng và `request_id`; chỉ client `app` mở được luồng, và host chỉ gửi cho **một cửa sổ: cửa sổ mở luồng gần nhất** của workspace (§6) |
 | UIA-18 | **Descriptor `risk = read`, `confirm = never`:** `Decide` trả `run` ở cả bốn mode, kể cả Plan. Chỉ **phiên solo** hoặc **phiên lead do user mở** có ba tool; trưởng nhóm và thành viên không có ([orchestration §6.6](/dev-kit/core-harness/orchestration#66-tool-theo-vai-trò)) (§4) |
-| UIA-19 | **Luật focus:** màn mở do agent không lấy focus bàn phím; trường secret chỉ nhận focus khi user kích hoạt slot. Hộp xác nhận ghi đè là **không modal, nằm trong slot**; user từ chối thì bản nháp bị bỏ và desktop gọi RPC `MuteUiSession`: host giữ **mute 10 phút** theo phiên và màn đó, và trả `declined` ở lời gọi kế tiếp (§6, §7) |
+| UIA-19 | **Luật focus:** màn mở do agent không lấy focus bàn phím; trường secret chỉ nhận focus khi user kích hoạt slot. Hộp xác nhận ghi đè là **không modal, nằm trong slot**; user từ chối thì bản nháp bị bỏ và desktop gọi RPC `MuteUISession`: host giữ **mute 10 phút** theo phiên và màn đó, và trả `declined` ở lời gọi kế tiếp (§6, §7) |
 | UIA-20 | **Banner khung cố định**, nhãn phiên do **host dẫn xuất** (không phải chữ agent gửi). Dưới trường secret hiện dòng `Secret sẽ gửi tới: <nơi nhận>` theo giá trị hiện tại của các trường endpoint, do module dựng; nhãn gồm tên vendor và số thứ tự phiên, cắt ở 40 rune, qua bộ làm sạch ký tự vô hình (§7) |
 | UIA-21 | **Luật theo kiểu** (§3.2a): giá trị text và path chứa ký tự Cc, Cf hay bidi bị từ chối và được chuẩn hoá NFC; host chỉ là ASCII hoặc punycode. Registry có thêm `draft_validator` kiểm chéo giữa các field (§3.1). Giá trị trùng một secret đã biết (`SecretRedactor`) bị từ chối với `secret_field` |
 | UIA-22 | Màn cần mở khoá mà vault đang khoá: tool trả `vault_locked` và app **không hiện hộp mở khoá**. Tên `ref` không tìm thấy, không thấy được hoặc mơ hồ đều trả cùng `invalid_value`. `target` là đường dẫn thì đi qua kiểm tra root của workspace. `fugue_ui_list_screens` chỉ trả metadata của registry |
@@ -113,7 +113,7 @@ Ba tool khai báo cạnh `fugue_task_done` và `fugue_task_cancel` theo cùng m�
 ## 5. Luồng và kiểm tra ở host
 
 ```text
-user -> agent -> mcp__fugue__fugue_ui_* -> host (kiểm tra) -> topic ui -> desktop mở màn + bản nháp -> user hoàn tất và Save
+user -> agent -> mcp__fugue__fugue_ui_* -> host (kiểm tra) -> luồng Watch -> desktop mở màn + bản nháp -> user hoàn tất và Save
 ```
 
 1. User nhờ agent. Agent gọi `fugue_ui_list_screens` (nếu chưa biết) rồi `fugue_ui_open` hoặc `fugue_ui_prefill`.
@@ -123,28 +123,31 @@ user -> agent -> mcp__fugue__fugue_ui_* -> host (kiểm tra) -> topic ui -> desk
    2. Màn **phải tồn tại** trong registry.
    3. `target`, nếu có, phải **thấy được trong workspace của phiên** và đúng `item_kind` của màn.
    4. Với `prefill`: dung lượng bản nháp và số trường trong giới hạn (§9); **mỗi field phải được đăng ký**, qua kiểm secret (§3.2), qua `max_bytes` và validator, rồi `draft_validator` của màn (UIA-16). **Field lạ bị từ chối, không bao giờ bị bỏ lặng lẽ**; một field sai thì **cả bản nháp bị từ chối**, không gửi bản nháp một phần.
-4. Qua hết thì host ghi audit và phát yêu cầu lên topic `ui:<workspace_id>` (§6).
+4. Qua hết thì host ghi audit và gửi yêu cầu vào luồng `Watch` (§6).
 5. Desktop nhận, mở màn trong slot cạnh màn hiện tại và điền bản nháp (§7). User sửa, nhập secret và bấm Save; lúc đó **user** gọi RPC lưu của module, như mọi lần lưu khác.
 
 Lỗi có kiểu, đưa về agent như kết quả tool: `unknown_screen`, `unknown_field`, `secret_field`, `invalid_value` (kèm tên field, không kèm giá trị), `too_large`, `item_not_visible`, `rate_limited`, `vault_locked`, `declined`. Lỗi không lặp lại giá trị agent gửi.
 
 ## 6. Giao tới desktop
 
-- Topic **`ui:<workspace_id>`** trên event stream ([Host API §6](/dev-kit/core-harness/host-api#6-event-stream)), **không buffer**, không catch-up. Event mang: loại (`open` hoặc `prefill`), `screen`, `target`, `draft`, `session_id` và nhãn phiên do **host dẫn xuất** (UIA-20), `request_id` và **hạn dùng 30 s**; desktop bỏ yêu cầu đã quá hạn; snapshot của topic luôn rỗng.
-- Chỉ client kind `app` nhận. Nếu có nhiều cửa sổ của workspace thì chỉ **cửa sổ hoạt động gần nhất** xử lý; các cửa sổ khác bỏ qua. Phiên ở workspace A **không bao giờ** mở được màn trong cửa sổ của workspace B (UIA-13).
+- App mở luồng **`UiActionsService.Watch`** cho workspace đang hiện, kèm danh sách màn nó vẽ được (UIA-41). Mỗi event là một message proto có kiểu: `screen`, `target`, `view`, `load`, `draft` (mỗi giá trị kèm tên, nhãn, kiểu và `role`), `session_id` và nhãn phiên do **host dẫn xuất** (UIA-20), `request_id`, `result_id` nếu có, và **hạn dùng 30 s**; desktop bỏ yêu cầu đã quá hạn. Không có snapshot và không phát lại.
+- Chỉ client kind `app` mở được luồng. Host gửi mỗi yêu cầu cho **đúng một** cửa sổ, là cửa sổ mở luồng gần nhất của workspace, nên một màn không bao giờ mở hai lần. Phiên ở workspace A **không bao giờ** mở được màn trong cửa sổ của workspace B (UIA-13).
+- Dùng luồng riêng thay cho topic của event stream vì topic chỉ mang JSON không kiểu, gửi cho mọi người đăng ký, và không cho app báo nó vẽ được màn nào.
+- Khi vault khoá, host bỏ các yêu cầu chưa cửa sổ nào lấy.
 - Yêu cầu không có cửa sổ đón thì không xếp hàng: một bản nháp cũ bật ra khi user mở cửa sổ lần sau là hành vi bất ngờ.
 - Kết quả trả về agent:
 
 | Kết quả | Khi nào |
 | --- | --- |
-| `delivered` | Có ít nhất một cửa sổ `app` của workspace đang subscribe và host đã phát yêu cầu. **Không có ack** từ desktop: nó không nghĩa user đã nhìn, đã chấp nhận hay form đã được điền |
-| `no_window` | Không có cửa sổ `app` nào của workspace đang subscribe; không có gì được giữ lại. Agent nên nói với user mở app |
-| `declined` | Phiên đang bị mute 10 phút trên màn đó vì user đã từ chối thay bản nháp (RPC `MuteUiSession`, UIA-19); yêu cầu không được phát |
+| `delivered` | Cửa sổ `app` mới nhất của workspace vẽ được màn đó và host đã gửi yêu cầu cho nó. **Không có ack** từ desktop: nó không nghĩa user đã nhìn, đã chấp nhận hay form đã được điền |
+| `no_window` | Không có cửa sổ `app` nào của workspace mở luồng; không có gì được giữ lại. Agent nên nói với user mở app |
+| `not_supported` | Cửa sổ đó chưa vẽ được màn (UIA-41) |
+| `declined` | Phiên đang bị mute 10 phút trên màn và `target` đó vì user đã từ chối thay bản nháp (RPC `MuteUISession`, UIA-19); yêu cầu không được phát |
 
-- Khi user từ chối thay bản nháp, desktop gọi một RPC cộng thêm `local` client kind `app` (`MuteUiSession(session_id, screen)` trong service của `uiactions`); host giữ mute 10 phút theo clock inject và trả `declined` ở lời gọi kế tiếp của phiên cho màn đó. Principal `session` bị từ chối RPC này. RPC chỉ tạo mute, không mở hay điền gì.
+- Khi user từ chối thay bản nháp, desktop gọi một RPC cộng thêm `local` client kind `app` (`MuteUISession(session_id, screen, target)` trong service của `uiactions`); host giữ mute 10 phút theo clock inject và trả `declined` ở lời gọi kế tiếp của phiên cho màn và `target` đó. Principal `session` bị từ chối RPC này. RPC chỉ tạo mute, không mở hay điền gì.
 - Giá trị `draft` đi qua event stream tới desktop và **không** vào audit, log hay lỗi (UIA-12).
 - **Ghi chú transcript:** lời gọi tool hiện trong transcript cùng **input**, nên giá trị `draft` (không bí mật theo cấu trúc, UIA-05) **có hiện** ở transcript như mọi input tool, đi qua `SecretRedactor`; audit thì chỉ có tên field (§8).
-- Event mang `draft` nhỏ hơn giới hạn của §9, nên không chạm `SendMaxBytes` của stream (HA-07).
+- Bản nháp có giới hạn (§9, §14.2), nên một event luôn nằm trong giới hạn gửi 1 MiB của luồng.
 
 ## 7. Hợp đồng UI
 
@@ -159,7 +162,7 @@ Phần này là hợp đồng cho H-63c; dựng bằng component của [UI kit](
 | Marker | Mỗi trường do agent điền có marker nhìn thấy được tới khi user **sửa** trường đó |
 | Ký tự vô hình | Giá trị đi qua bộ làm sạch ký tự vô hình có sẵn: ký tự điều khiển, bidi (Trojan Source) và ký tự định dạng Cf **hiện thấy** (ví dụ dạng mã `U+202E`), không bị ẩn hay thi hành |
 | Không tự lưu | Điền xong form vẫn **chưa lưu**: không save, không xoá, không kích hoạt hành động nào |
-| Form đang sửa | Form đã có chỉnh sửa chưa lưu thì hỏi **"Replace with the agent's draft?"**; hộp hỏi **không modal, nằm trong slot**. Từ chối thì bản nháp bị bỏ và desktop gọi `MuteUiSession(session_id, screen)`; host giữ mute 10 phút và trả `declined` ở lời gọi kế tiếp của phiên cho màn đó (§6, UIA-19) |
+| Form đang sửa | Form đã có chỉnh sửa chưa lưu thì hỏi **"Replace with the agent's draft?"**; hộp hỏi **không modal, nằm trong slot**. Từ chối thì bản nháp bị bỏ và desktop gọi `MuteUISession(session_id, screen, target)`; host giữ mute 10 phút và trả `declined` ở lời gọi kế tiếp của phiên cho màn đó (§6, UIA-19) |
 | Item có sẵn | Form của item có sẵn mà phiên khác hoặc user mở (không phải chính phiên này bằng `fugue_ui_open`) luôn hỏi dù chưa dirty, và hiện **bảng đối chiếu cũ → mới** cho từng trường agent đổi; trường endpoint tô nổi; đổi field `trust_anchor` hiện cờ "trust anchor changed"; khi UIA-14 sẽ kích hoạt, bảng có dòng "Secret đã lưu sẽ bị xoá vì nơi nhận do agent đổi" (UIA-15) |
 | Lưu item có sẵn | Còn trường endpoint do agent điền khác giá trị đã lưu thì Save gửi `clear_secret`, trừ khi user gõ secret mới trong cùng lần Save (UIA-14) |
 | Nhiều yêu cầu | Yêu cầu mới cho cùng màn trong khi chưa xử lý thay yêu cầu cũ, không chồng nhiều banner |
@@ -198,7 +201,7 @@ Baseline của epic (FUG-300): mọi thứ agent đặt vào form là không tin
 | --- | --- | --- |
 | Mở hoặc điền mỗi phiên | **10 mỗi phút** | FUG-302 |
 | Mở hoặc điền mỗi workspace | **20 mỗi phút** | PM duyệt 2026-12-13 |
-| Tắt tiếng sau khi user từ chối thay | 10 phút, theo phiên và theo màn; host giữ qua RPC `MuteUiSession`, clock inject | PM duyệt 2026-12-13 |
+| Tắt tiếng sau khi user từ chối thay | 10 phút, theo phiên và theo màn; host giữ qua RPC `MuteUISession`, clock inject | PM duyệt 2026-12-13 |
 | Dung lượng bản nháp (tổng byte các giá trị) | **8 KiB** | PM duyệt 2026-12-13 |
 | Số field trong một bản nháp | **32** | PM duyệt 2026-12-13 |
 | `max_bytes` mỗi field | Do module đặt; **mặc định 1 KiB** nếu không khai báo | PM duyệt 2026-12-13 |
@@ -229,7 +232,7 @@ Trang của module nêu màn, field và hạn chế của mình (§3.3).
 | Vượt 10 yêu cầu mỗi phiên hoặc 20 mỗi workspace mỗi phút | `rate_limited` |
 | Màn cần mở khoá mà vault khoá | `vault_locked`; app không hiện hộp mở khoá |
 | `ref` không tìm thấy, không thấy được hoặc mơ hồ | Cùng `invalid_value` |
-| Form đang sửa, user từ chối thay | Bản nháp bị bỏ; form giữ nguyên; desktop gọi `MuteUiSession`, host mute 10 phút và lời gọi kế tiếp trả `declined` |
+| Form đang sửa, user từ chối thay | Bản nháp bị bỏ; form giữ nguyên; desktop gọi `MuteUISession`, host mute 10 phút và lời gọi kế tiếp trả `declined` |
 | User đóng màn khi chưa lưu | Như đóng form thường; không ghi gì |
 | Nơi nhận lạ khi user thử kết nối sau đó | Luồng xác nhận của module, do user |
 
@@ -245,12 +248,12 @@ Trang của module nêu màn, field và hạn chế của mình (§3.3).
 | **UIA-E06** | Không có đường nào cho agent kích hoạt Save, Delete hay nút hành động nào khác: test arch báo lỗi khi `uiactions` import service của module; prefill không tạo thay đổi nào trong store |
 | **UIA-E07** | Rate limit: yêu cầu thứ 11 của một phiên và thứ 21 của một workspace trong 60 s bị `rate_limited` trên clock giả; sang cửa sổ mới thì hoạt động lại |
 | **UIA-E08** | Draft chứa bidi và Cf (ví dụ `U+202E`) hiện thấy ở form; ký tự điều khiển trong trường kiểu host bị host từ chối |
-| **UIA-E09** | Dirty form hỏi "Replace with the agent's draft?" bằng hộp không modal trong slot; từ chối thì giữ nguyên, desktop gọi `MuteUiSession` và lời gọi kế tiếp của phiên trả `declined`; principal `session` gọi RPC mute bị từ chối; mute hết hạn sau 10 phút (clock giả); màn mở không cướp focus của editor đang gõ; trường secret chỉ nhận focus khi user kích hoạt slot |
+| **UIA-E09** | Dirty form hỏi "Replace with the agent's draft?" bằng hộp không modal trong slot; từ chối thì giữ nguyên, desktop gọi `MuteUISession` và lời gọi kế tiếp của phiên trả `declined`; principal `session` gọi RPC mute bị từ chối; mute hết hạn sau 10 phút (clock giả); màn mở không cướp focus của editor đang gõ; trường secret chỉ nhận focus khi user kích hoạt slot |
 | **UIA-E10** | Sau prefill desktop không gọi RPC Save; chỉ thao tác của user mới lưu |
 | **UIA-E11** | Audit chỉ có tên field, không giá trị; log, lỗi và crash report không chứa giá trị draft (bắt log); `fuguevet secretlog` sạch; không goroutine rò (`goleak`) |
 | **UIA-E12** | Giao: có cửa sổ `app` thì `delivered` (không có ack), không có thì `no_window` và không giữ yêu cầu; yêu cầu quá hạn bị bỏ; nhiều cửa sổ thì chỉ cửa sổ hoạt động gần nhất xử lý; client không phải `app` không nhận |
 | **UIA-E13** | Shot sáng và tối (FUG-303): agent mở một màn có form với bản nháp có marker và banner; xác nhận form dirty; draft có bidi hiện thấy; không tự lưu |
-| **UIA-E14** | `task arch` đạt; mỗi file không quá 500 dòng; coverage từ 80%. Khẳng định arch: `internal/uiactions` không import service của module; goroutine qua `supervise.Go`; thời gian dùng clock inject; không gọi service trong transaction SQLite; không có đường RPC tới Save, Delete hay nút hành động nào khác; descriptor ba tool là `risk = read` và `confirm = never` (`Decide` trả `run` ở cả bốn mode); tập tool theo vai trò chỉ có phiên solo và lead do user mở; topic `ui:<workspace_id>` chỉ cho client kind `app` |
+| **UIA-E14** | `task arch` đạt; mỗi file không quá 500 dòng; coverage từ 80%. Khẳng định arch: `internal/uiactions` không import service của module; goroutine qua `supervise.Go`; thời gian dùng clock inject; không gọi service trong transaction SQLite; không có đường RPC tới Save, Delete hay nút hành động nào khác; descriptor ba tool là `risk = read` và `confirm = never` (`Decide` trả `run` ở cả bốn mode); tập tool theo vai trò chỉ có phiên solo và lead do user mở; luồng `Watch` chỉ cho client kind `app` |
 | **UIA-E15** | `clear_secret`: Save item có sẵn khi còn một trường endpoint do agent điền khác giá trị đã lưu thì gửi cờ và secret bị bỏ; không gửi khi user gõ secret mới trong cùng lần Save hoặc khi chỉ trường không phải endpoint đổi; chỉnh sửa do user tự gõ giữ hành vi cũ |
 | **UIA-E16** | Item có sẵn: bản nháp áp cho form tạo mới hoặc cho form của item mà chính phiên này đã mở bằng `fugue_ui_open`; form của item có sẵn mà phiên khác hoặc user mở luôn hỏi dù chưa dirty; bảng đối chiếu cũ → mới tô nổi endpoint, hiện cờ "trust anchor changed" khi đổi field `trust_anchor`, và dòng "Secret đã lưu sẽ bị xoá vì nơi nhận do agent đổi"; dòng `Secret sẽ gửi tới: <nơi nhận>` theo form; banner khung cố định với nhãn do host dẫn xuất |
 | **UIA-E17** | Hạn chế (UIA-16, UIA-21, UIA-22): ô `user_only` bị từ chối; mức bảo vệ thấp hơn mặc định của nơi nhận hiệu lực bị từ chối, kể cả khi form tạo mới chưa có nơi nhận; máy này chỉ xét theo literal và kết nối trung gian không phải máy này; phạm vi khác `Workspace` và mức giữ secret vĩnh viễn bị từ chối; Cc, Cf, bidi bị từ chối và chuẩn hoá NFC, host ngoài ASCII và punycode bị từ chối; giá trị trùng secret đã biết cho `secret_field`; `ref` không có, không thấy hay mơ hồ cùng `invalid_value`; `vault_locked` không hiện hộp mở khoá; `target` là đường dẫn đi qua kiểm tra root; `draft_validator` chạy |
@@ -258,7 +261,7 @@ Trang của module nêu màn, field và hạn chế của mình (§3.3).
 ## 13. Phụ thuộc
 
 - Cần trước: [vendor runtime](/dev-kit/core-harness/vendor-runtime) (bridge MCP, VR-13), [Host API](/dev-kit/core-harness/host-api) (event stream, principal `session`), [interaction](/dev-kit/core-harness/interaction) (policy tool Fugue, H-24), [desktop renderer](/dev-kit/core-harness/desktop-renderer) và [UI kit](/dev-kit/core-harness/ui-kit).
-- Khi H-63b land, [Host API §6](/dev-kit/core-harness/host-api#6-event-stream) thêm topic `ui:<workspace_id>` (tạm, không buffer); trang này là nơi thiết kế, không sửa Host API ở đây.
+- Topic `ui:<workspace_id>` của các bản trước không còn: host Rust dùng luồng `Watch` (§6).
 - Người dùng: mọi module có màn trong app; mỗi trang module tự dẫn tới trang này.
 
 ## 14. Lớp điều khiển UI chung (v0.3)
@@ -320,24 +323,25 @@ Dung lượng bản nháp: 8 KiB; màn có field `multiline` thì các field `mu
 | --- | --- |
 | UIA-23 | Lớp UI chỉ có bốn việc ở §14.1. Lớp này vẫn không gọi Save, Delete hay hành động nào (UIA-10). Module muốn agent tự thay đổi thì làm **tool riêng kèm thẻ duyệt**, không đi qua lớp UI |
 | UIA-24 | **Không có gì agent viết được chạy khi user chưa bấm.** Mở màn chỉ đọc những gì module đã lưu, hoặc khi `load` là `auto` thì chạy **lệnh đọc do host tự sinh** mà trang của module cho phép rõ ràng. Lệnh đó không chứa giá trị nào của agent ngoài `target` đã qua `resolve`, và không được để lại dấu vết ở phía bên kia |
-| UIA-25 | **Một kho kết quả chung** trong host: module gửi dữ liệu và loại kết quả, kho cấp `result_id` ngẫu nhiên gắn với phiên và workspace. Chỉ trong RAM; mỗi module tối đa 20 kết quả mỗi phiên và 16 MiB, cả host 64 MiB, cũ nhất bỏ trước; bỏ khi vault khoá hoặc phiên kết thúc. App đọc nội dung qua RPC có kiểu của module. Agent không lấy được thêm dữ liệu qua lớp UI |
-| UIA-26 | Yêu cầu nhờ làm do **interaction owner** giữ (kind mới `action`): hiện trong chat và Inbox, có nút mở màn của module và nút từ chối, chờ được cả khi chưa có cửa sổ. Mỗi phiên tối đa **1 yêu cầu `waiting` và 4 yêu cầu `running`**, đếm riêng với thẻ duyệt tool của Fugue để không chặn thẻ đó |
-| UIA-27 | Kết cục do **service của module trong host** ghi, không nhận từ client. RPC của module mang `request_id`; service phải **nhận** yêu cầu (`waiting` sang `running`) kèm `target` và nội dung sắp chạy, rồi mới chạy. Chỉ lần nhận đầu tiên thành công. Module kết thúc mà không ghi kết cục thì lớp chung ghi `outcome_unknown` |
-| UIA-28 | Kết cục theo khung chung ở §14.5, tối đa 4 KiB. Vượt thì giữ phần lỗi và số tổng, ghi số mục đã lược bớt. Nội dung user đã sửa có giới hạn riêng (UIA-38). **Nội dung dữ liệu không tự về agent**; user gửi bằng "Ask agent" |
+| UIA-25 | **Một kho kết quả chung** trong host: module gửi dữ liệu và màn hiện nó, kho cấp `result_id` ngẫu nhiên gắn với phiên và workspace. Chỉ trong RAM; mỗi module tối đa 20 kết quả mỗi phiên và 16 MiB, cả host 64 MiB, cũ nhất bỏ trước; bỏ khi vault khoá hoặc phiên kết thúc. App đọc nội dung qua RPC có kiểu của module. Agent không lấy được thêm dữ liệu qua lớp UI |
+| UIA-26 | Yêu cầu nhờ làm do **interaction owner** giữ (kind mới `action`): hiện trong chat và Inbox, có nút mở màn của module và nút từ chối, chờ được cả khi chưa có cửa sổ. Mỗi phiên tối đa **1 yêu cầu `waiting` và 4 yêu cầu `running`**, đếm riêng với thẻ duyệt tool của Fugue để không chặn thẻ đó. Nút mở màn gọi RPC `GetRequest` (chỉ client `app`) để lấy lại `target` và bản nháp của yêu cầu còn `waiting` |
+| UIA-27 | Kết cục do **service của module trong host** ghi, không nhận từ client. RPC của module mang `request_id`; service phải **nhận** yêu cầu (`waiting` sang `running`) kèm `target` và nội dung sắp chạy, rồi mới chạy. Chỉ lần nhận đầu tiên thành công. RPC đó chỉ dành cho client `app`, vì agent biết `request_id`; lớp chung không kiểm nội dung user đã sửa, nên service tự kiểm bằng đúng luật lưu của nó trước khi nhận, rồi chạy đúng nội dung đã nhận. Module kết thúc mà không ghi kết cục thì lớp chung ghi `outcome_unknown` |
+| UIA-28 | Kết cục theo khung chung ở §14.5, tối đa 4 KiB. Vượt thì cắt ngắn các văn bản dài trước, rồi mới lược bước, bước `ok` trước và bước lỗi sau cùng; luôn giữ số tổng và ghi số mục đã lược bớt. Nội dung user đã sửa có giới hạn riêng (UIA-38). **Nội dung dữ liệu không tự về agent**; user gửi bằng "Ask agent" |
 | UIA-29 | Màn nêu rõ, trước khi user bấm, **những gì** sẽ được gửi cho agent; câu này do lớp chung dựng và đổi theo khi user sửa (UIA-38) |
 | UIA-30 | `effect = change` bị từ chối ở mode Plan. `effect` tính lúc agent gọi **và tính lại trên nội dung thật lúc user bắt đầu**, vì user có thể đổi một lệnh đọc thành lệnh ghi. Mất kết quả sau khi đã chạy thì trả `outcome_unknown`, không bao giờ chạy lại |
 | UIA-31 | Banner, không cướp focus, rate limit, audit chỉ tên field, vai trò (UIA-18) áp cho cả bốn việc |
 | UIA-32 | Định nghĩa tool và registry không chứa type của MCP và không nêu vendor, để native harness dùng thẳng |
 | UIA-33 | **Vòng đời** theo §14.4. Hạn 30 phút chỉ áp cho `waiting`; khi user đã bắt đầu thì yêu cầu không hết hạn nữa. Một lời gọi chờ tối đa 30 phút; lúc đó còn `running` thì trả `running` kèm `request_id` |
-| UIA-34 | **Nối lại, không hỏi lần hai.** Mất kết nối giữa lời gọi không huỷ yêu cầu. Cùng phiên gọi lại với cùng hành động, `target` và `draft` thì nối vào yêu cầu chưa kết thúc, hoặc nhận kết cục chưa từng được trả về cho agent; chỉ khi không có cả hai mới tạo yêu cầu mới |
+| UIA-34 | **Nối lại, không hỏi lần hai.** Mất kết nối giữa lời gọi không huỷ yêu cầu. Cùng phiên gọi lại với cùng hành động, `target` và `draft` thì nối vào yêu cầu chưa kết thúc, hoặc nhận kết cục chưa từng được trả về cho agent; chỉ khi không có cả hai mới tạo yêu cầu mới. Kết cục tính là đã trả khi host trả lời xong một lời gọi còn sống; field đổi sau đó không làm nó thành chưa trả, nếu không lần nhờ mới sẽ nhận nhầm kết quả cũ. Lời gọi bắt đầu trước khi user dừng, hoặc thuộc lần chạy phiên đã kết thúc, không tạo và không nối yêu cầu nào |
 | UIA-35 | **Giữ trạng thái** trong RAM tới khi phiên kết thúc, tối đa 20 yêu cầu đã xong mỗi phiên, cũ nhất bỏ trước. `request_id` không còn hoặc của phiên khác đều trả cùng `unknown_request`, kể cả sau khi host khởi động lại; mô tả tool nói rõ kết quả này **không** có nghĩa là hành động chưa chạy |
 | UIA-36 | **Vault khoá, user dừng lượt hoặc phiên kết thúc:** yêu cầu `waiting` thành `withdrawn`. Yêu cầu `running` không bị đổi bởi việc dừng lượt; nếu vault khoá hay host dừng làm mất kết quả thì là `outcome_unknown`. Khi vault khoá, host bỏ nội dung đang giữ và chỉ giữ trạng thái |
 | UIA-37 | Descriptor của `fugue_ui_request` là `risk = read`, `confirm = never`: bản thân yêu cầu đã là lúc hỏi user, nên không có thẻ duyệt thứ hai. Mode Plan được kiểm riêng theo `effect` (UIA-30) |
-| UIA-38 | **User sửa gì thì agent biết nấy.** Host so `target` và nội dung đã chạy với yêu cầu của agent. Kết cục có `edited`: tên các khoá và field đã đổi kèm giá trị đã chạy, đã che secret, tối đa 16 KiB ngoài 4 KiB của kết cục; dài hơn thì cắt và đặt `truncated`. Không sửa thì danh sách rỗng. Đổi `target` luôn được báo. Ô `user_only` chỉ báo tên, không báo giá trị. Bộ che không nhận ra dữ liệu thường mà user gõ tay, nên câu báo ở UIA-29 là bắt buộc |
+| UIA-38 | **User sửa gì thì agent biết nấy.** Host so `target` và nội dung đã chạy với yêu cầu của agent. Kết cục có `edited`: tên các khoá và field đã đổi kèm giá trị đã chạy, đã che secret, tối đa 16 KiB ngoài 4 KiB của kết cục; dài hơn thì cắt và đặt `truncated`. Không sửa thì danh sách rỗng: app bỏ qua giá trị mặc định mà user không chạm và chưa có giá trị đã lưu, còn giá trị đã lưu mà user xoá thì gửi dạng trống. Đổi `target` luôn được báo. Ô `user_only` chỉ báo tên, không báo giá trị. Bộ che không nhận ra dữ liệu thường mà user gõ tay, nên câu báo ở UIA-29 là bắt buộc |
 | UIA-39 | **Thêm module không sửa lớp chung.** `uiactions`, lớp tool, interaction, proto của lớp UI và Inbox không chứa tên hay type của module nào; arch rule chặn. Nếu một module mới cần sửa các chỗ đó thì là thiếu sót của trang này và phải sửa thiết kế trước, không thêm nhánh riêng |
 | UIA-40 | **Đích luôn tường minh.** `prefill` và `request` nhận `target`; không có `target` nghĩa là form mới, không đoán theo màn mở gần nhất. Mute và quyền điền vào item do chính phiên mở (UIA-15) tính theo cặp màn và `target` (rate limit vẫn theo phiên và workspace, §9): từ chối bản nháp ở một đối tượng không tắt tiếng đối tượng khác |
-| UIA-41 | **Host và app có thể lệch phiên bản.** App báo các màn nó vẽ được khi subscribe. Màn app chưa vẽ được thì tool trả `not_supported`, không báo `delivered`. Event và RPC của lớp UI dùng message proto, chỉ thêm field, và app bỏ qua giá trị nó không biết. Event mang sẵn kiểu, nhãn và `role` của field, nên app không giữ bản sao registry |
+| UIA-41 | **Host và app có thể lệch phiên bản.** App báo các màn nó vẽ được khi mở luồng `Watch`. Màn app chưa vẽ được thì tool trả `not_supported`, không báo `delivered`. Event và RPC của lớp UI dùng message proto, chỉ thêm field, và app bỏ qua giá trị nó không biết. Event mang sẵn kiểu, nhãn và `role` của field, nên app không giữ bản sao registry |
 | UIA-42 | **Việc kéo dài.** Hành động có thể chạy không hạn phải đặt giới hạn, hoặc là `done` ngay khi đã bắt đầu và nói rõ điều đó trong kết cục. Hành động dài có giới hạn giữ `running`; module có thể cập nhật một dòng tiến độ tối đa 200 byte |
+| UIA-43 | **Không giữ dữ liệu của lần mở vault hay lần chạy phiên đã qua.** Tool sống lâu hơn kết nối của nó, nên vault có thể khoá rồi mở lại, hoặc phiên kết thúc rồi được tiếp tục, trong lúc tool đang đọc. Module lấy một dấu xác nhận **trước khi đọc** và đưa nó vào khi cất kết quả; host từ chối nếu dấu đã cũ. Yêu cầu nhờ làm theo cùng luật |
 
 Audit (UIA-12) ghi vào log của host, chỉ gồm tên và mã, không có giá trị; hành động nhờ làm ghi lúc tạo, lúc bắt đầu và lúc kết thúc.
 
