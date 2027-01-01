@@ -5,9 +5,13 @@ description: H-63 — agent mở màn hình của app và điền sẵn form cho
 
 # Agent mở màn hình và điền sẵn form
 
-Trạng thái: **v0.1 (2026-12-13), chủ dự án duyệt các quyết định ở FUG-300 (2026-12-13); v0.2 (2026-12-13), PM duyệt 2026-12-13 theo uỷ quyền của chủ dự án, sau review độc lập PR #126.** Fugue FUG-300 và FUG-301. Mảng H-63 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map). Dùng tool MCP của Fugue theo [vendor runtime](/dev-kit/core-harness/vendor-runtime) VR-13, event stream và principal `session` của [Host API](/dev-kit/core-harness/host-api), policy của [interaction](/dev-kit/core-harness/interaction). Người dùng đầu tiên: [cấu hình SSH](/dev-kit/core-harness/ssh) (H-62), kho secret, [module Database](/dev-kit/core-harness/database) (H-59). Phần việc: H-63a là trang này, H-63b là tool và registry phía host (FUG-302), H-63c là bên nhận ở desktop và các module đầu tiên (FUG-303).
+Trạng thái: **v0.1 (2026-12-13), chủ dự án duyệt các quyết định ở FUG-300 (2026-12-13); v0.2 (2026-12-13), PM duyệt 2026-12-13 theo uỷ quyền của chủ dự án, sau review độc lập PR #126.** Fugue FUG-300 và FUG-301. Mảng H-63 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map). Dùng tool MCP của Fugue theo [vendor runtime](/dev-kit/core-harness/vendor-runtime) VR-13, event stream và principal `session` của [Host API](/dev-kit/core-harness/host-api), policy của [interaction](/dev-kit/core-harness/interaction). Người dùng đầu tiên: [cấu hình SSH](/dev-kit/core-harness/ssh) (H-62), kho secret, [module Database](/dev-kit/core-harness/database) (H-59). Phần việc: H-63a là trang này, H-63b là tool và registry phía host (FUG-302), H-63c là bên nhận ở desktop và các module đầu tiên (FUG-303). **v0.3 (2027-01-01), chủ dự án duyệt:** thêm lớp điều khiển UI chung cho mọi module (§14, UIA-23 đến UIA-32). Chưa có code.
 
 ## 1. Mục đích và phạm vi
+
+> **2027-01-01, chủ dự án duyệt:** [Agent điều khiển module Database](/dev-kit/core-harness/database-agent) cho agent lưu, xoá và test kết nối bằng tool riêng của module có thẻ duyệt. Lớp UI ở trang này vẫn không làm những việc đó.
+>
+> **v0.3 (2027-01-01), chủ dự án duyệt:** [§14](#14-lớp-điều-khiển-ui-chung-v03) mở rộng ba tool thành lớp điều khiển UI chung cho mọi module.
 
 User nói với agent: "tạo kết nối database mới tới bản replica staging qua bastion". Agent mở đúng màn hình, điền những gì nó biết, và **user hoàn tất rồi bấm Save**. Agent chỉ **điền sẵn bản nháp**; nó không lưu, không thấy secret và không bấm được gì khác.
 
@@ -288,3 +292,55 @@ Người dùng đầu tiên:
 - Cần trước: [vendor runtime](/dev-kit/core-harness/vendor-runtime) (bridge MCP, VR-13), [Host API](/dev-kit/core-harness/host-api) (event stream, principal `session`), [interaction](/dev-kit/core-harness/interaction) (policy tool Fugue, H-24), [desktop renderer](/dev-kit/core-harness/desktop-renderer) và [UI kit](/dev-kit/core-harness/ui-kit).
 - Khi H-63b land, [Host API §6](/dev-kit/core-harness/host-api#6-event-stream) thêm topic `ui:<workspace_id>` (tạm, không buffer); trang này là nơi thiết kế, không sửa Host API ở đây.
 - Người dùng: [cấu hình SSH](/dev-kit/core-harness/ssh) (H-62), Secrets, [Database](/dev-kit/core-harness/database) (H-59: D1d và D1f), Jira và module sau này.
+
+## 14. Lớp điều khiển UI chung (v0.3)
+
+Chủ dự án yêu cầu (2027-01-01): lớp điều khiển UI từ host phải đủ chung để mọi module dùng. Mục này mở rộng registry của §3 và ba tool của §4; module đầu tiên dùng đủ là [Database](/dev-kit/core-harness/database-agent).
+
+### 14.1 Bốn việc, không việc nào tự thay đổi gì
+
+| Việc | Tool | Nghĩa |
+| --- | --- | --- |
+| Mở | `fugue_ui_open(screen, item_id?, view?)` | Mở màn, một item, một khung nhìn (ví dụ tab DDL của một bảng) |
+| Điền | `fugue_ui_prefill(screen, draft)` | Đặt giá trị nháp vào ô; không chạy, không lưu |
+| Trình kết quả | `fugue_ui_open` với `item_id` là id kết quả | App hiện dữ liệu host đang giữ từ một lần tool của module chạy |
+| Nhờ user làm | `fugue_ui_request(action, args)` | User tự thực hiện một hành động; agent chờ kết cục |
+
+`fugue_ui_list_screens` trả thêm khung nhìn và hành động mà phiên dùng được. Không có tool riêng cho từng module ở lớp này.
+
+### 14.2 Module đăng ký gì
+
+| Đăng ký | Nội dung |
+| --- | --- |
+| Màn | Như §3.1, thêm danh sách `views` |
+| Loại kết quả | Màn có `item_kind` là kết quả; module giữ dữ liệu, kiểm quyền thấy theo phiên và workspace |
+| Hành động nhờ được | `id` dạng `module.action`; schema args không có secret; `changes` (có thay đổi gì không); validator; schema kết cục |
+
+Kiểu field mới `code`: nhiều dòng, chỉ cho phép xuống dòng và tab trong các ký tự điều khiển, vẫn từ chối Cf và bidi, tối đa 64 KiB. Dùng cho SQL, lệnh shell, body request. Màn hay hành động có field `code` có giới hạn dung lượng 64 KiB thay cho 8 KiB.
+
+### 14.3 Quyết định
+
+| ID | Quyết định |
+| --- | --- |
+| UIA-23 | Lớp UI chỉ có bốn việc ở §14.1. Lớp này vẫn không gọi Save, Delete, Trust, Test hay hành động nào (UIA-10). Module muốn agent tự thay đổi thì làm **tool riêng kèm thẻ duyệt**, không đi qua lớp UI |
+| UIA-24 | **Không có gì agent viết được chạy khi user chưa bấm.** Mở màn chỉ đọc những gì module đã lưu; giá trị agent đưa chỉ nằm trong ô nhập |
+| UIA-25 | Dữ liệu kết quả do host giữ trong RAM, có giới hạn, bỏ khi vault khoá hoặc phiên kết thúc. Agent không lấy được thêm dữ liệu qua lớp UI |
+| UIA-26 | Yêu cầu nhờ làm do **interaction owner** giữ (kind mới `action`): hiện trong chat và Inbox, có nút mở màn của module và nút từ chối, chờ được cả khi chưa có cửa sổ. Mỗi phiên một yêu cầu đang chờ; hạn 30 phút |
+| UIA-27 | Kết cục do **service của module trong host** ghi, không nhận từ client. Chỉ lần thực hiện đầu tiên mang `request_id` được ghi; `request_id` dùng một lần |
+| UIA-28 | Kết cục chỉ gồm trạng thái, số đếm, mã lỗi, thông báo đã che và các field module khai báo, tối đa 4 KiB. **Nội dung dữ liệu không tự về agent**; user gửi bằng "Ask agent" |
+| UIA-29 | Màn của module nêu rõ, trước khi user bấm, rằng kết cục sẽ được gửi cho agent |
+| UIA-30 | Hành động có `changes = true` bị từ chối ở mode Plan. Mất kết quả sau khi đã chạy thì trả `outcome_unknown`, không bao giờ chạy lại |
+| UIA-31 | Banner, không cướp focus, rate limit, audit chỉ tên field, vai trò (UIA-18) áp cho cả bốn việc |
+| UIA-32 | Định nghĩa tool và registry không chứa type của MCP và không nêu vendor, để native harness dùng thẳng |
+
+Kết cục của `fugue_ui_request`: `done` (kèm kết cục của module), `declined`, `expired`, `outcome_unknown`. Gọi lại với `request_id` trả trạng thái mới nhất mà module đã ghi.
+
+Các module sau có thể đăng ký hành động cùng cách, ví dụ chạy lệnh SSH, gửi request API, sync ArgoCD; đó là việc của trang module, không được chốt ở đây.
+
+### 14.4 Evidence
+
+| ID | Nội dung |
+| --- | --- |
+| **UIA-E18** | Một module giả đăng ký màn, khung nhìn, kết quả và hành động; cả bốn việc chạy mà lớp UI không import service của module |
+| **UIA-E19** | Không việc nào trong bốn việc tạo thay đổi khi user chưa bấm; field `code` giữ xuống dòng, từ chối bidi |
+| **UIA-E20** | Kết cục do host ghi; client khai kết cục, `request_id` dùng lại, phiên khác và lần thực hiện thứ hai đều bị từ chối hoặc bỏ qua; kết cục không chứa dữ liệu |
