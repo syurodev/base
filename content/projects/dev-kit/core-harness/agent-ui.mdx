@@ -5,7 +5,7 @@ description: H-63 — agent mở màn hình của app và điền sẵn form cho
 
 # Agent mở màn hình và điền sẵn form
 
-Trạng thái: **v0.1 (2026-12-13), chủ dự án duyệt các quyết định ở FUG-300 (2026-12-13); v0.2 (2026-12-13), PM duyệt 2026-12-13 theo uỷ quyền của chủ dự án, sau review độc lập PR #126.** Fugue FUG-300 và FUG-301. Mảng H-63 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map). Dùng tool MCP của Fugue theo [vendor runtime](/dev-kit/core-harness/vendor-runtime) VR-13, event stream và principal `session` của [Host API](/dev-kit/core-harness/host-api), policy của [interaction](/dev-kit/core-harness/interaction). Người dùng đầu tiên: [cấu hình SSH](/dev-kit/core-harness/ssh) (H-62), kho secret, [module Database](/dev-kit/core-harness/database) (H-59). Phần việc: H-63a là trang này, H-63b là tool và registry phía host (FUG-302), H-63c là bên nhận ở desktop và các module đầu tiên (FUG-303). **v0.3 (2027-01-01), chủ dự án duyệt:** thêm lớp điều khiển UI chung cho mọi module (§14, UIA-23 đến UIA-32). **v0.4 (2027-01-01), chủ dự án duyệt:** làm rõ vòng đời của `fugue_ui_request`, SQL đã sửa trong kết cục, màn được tự đọc gì và giới hạn của field `code` (§14, UIA-33 đến UIA-38). Phần v0.3 và v0.4 chưa có code.
+Trạng thái: **v0.1 (2026-12-13), chủ dự án duyệt các quyết định ở FUG-300 (2026-12-13); v0.2 (2026-12-13), PM duyệt 2026-12-13 theo uỷ quyền của chủ dự án, sau review độc lập PR #126.** Fugue FUG-300 và FUG-301. Mảng H-63 trong [bản đồ thiết kế](/dev-kit/core-harness/design-map). Dùng tool MCP của Fugue theo [vendor runtime](/dev-kit/core-harness/vendor-runtime) VR-13, event stream và principal `session` của [Host API](/dev-kit/core-harness/host-api), policy của [interaction](/dev-kit/core-harness/interaction). Người dùng đầu tiên: [cấu hình SSH](/dev-kit/core-harness/ssh) (H-62), kho secret, [module Database](/dev-kit/core-harness/database) (H-59). Phần việc: H-63a là trang này, H-63b là tool và registry phía host (FUG-302), H-63c là bên nhận ở desktop và các module đầu tiên (FUG-303). **v0.3 (2027-01-01), chủ dự án duyệt:** thêm lớp điều khiển UI chung cho mọi module (§14, UIA-23 đến UIA-32). **v0.4 (2027-01-01), chủ dự án duyệt:** vòng đời của `fugue_ui_request`, báo lại phần user đã sửa, màn được tự đọc gì (UIA-33 đến UIA-38). **v0.5 (2027-01-01), PM chốt theo uỷ quyền, từ yêu cầu của chủ dự án rằng lớp này dùng cho toàn app và mọi module sau:** `target` nhiều khoá thay `item_id`, kiểu field `rows` và `secret_ref`, vai trò của field, kho kết quả và khung kết cục chung, thêm module không sửa lớp chung (§14, UIA-39 đến UIA-42). Phần v0.3 đến v0.5 chưa có code; §14 thắng khi khác các mục trước.
 
 ## 1. Mục đích và phạm vi
 
@@ -295,53 +295,81 @@ Người dùng đầu tiên:
 
 ## 14. Lớp điều khiển UI chung (v0.3)
 
-Chủ dự án yêu cầu (2027-01-01): lớp điều khiển UI từ host phải đủ chung để mọi module dùng. Mục này mở rộng registry của §3 và ba tool của §4; module đầu tiên dùng đủ là [Database](/dev-kit/core-harness/database-agent).
+Chủ dự án yêu cầu (2027-01-01): lớp điều khiển UI từ host phải đủ chung để mọi module dùng. Mục này mở rộng registry của §3 và ba tool của §4; [Database](/dev-kit/core-harness/database-agent) là module đầu tiên dùng đủ, không phải khuôn của lớp này: API client, ArgoCD, SSH và các module sau đi qua cùng một đường.
 
 ### 14.1 Bốn việc, không việc nào tự thay đổi gì
 
 | Việc | Tool | Nghĩa |
 | --- | --- | --- |
-| Mở | `fugue_ui_open(screen, item_id?, view?)` | Mở màn, một item, một khung nhìn (ví dụ tab DDL của một bảng) |
-| Điền | `fugue_ui_prefill(screen, draft)` | Đặt giá trị nháp vào ô; không chạy, không lưu |
-| Trình kết quả | `fugue_ui_open` với `item_id` là id kết quả | App hiện dữ liệu host đang giữ từ một lần tool của module chạy |
-| Nhờ user làm | `fugue_ui_request(action, args)` hoặc `fugue_ui_request(request_id)` | User tự thực hiện một hành động; agent chờ kết cục. Dạng thứ hai đọc trạng thái của một yêu cầu đã có |
+| Mở | `fugue_ui_open(screen, target?, view?)` | Mở màn, một đối tượng, một khung nhìn (ví dụ tab DDL của một bảng) |
+| Điền | `fugue_ui_prefill(screen, target?, draft)` | Đặt giá trị nháp vào ô; không chạy, không lưu |
+| Trình kết quả | `fugue_ui_open(screen, result_id)` | App hiện dữ liệu host đang giữ từ một lần tool của module chạy |
+| Nhờ user làm | `fugue_ui_request(action, target?, draft?)` hoặc `fugue_ui_request(request_id)` | User tự thực hiện một hành động; agent chờ kết cục. Dạng thứ hai đọc trạng thái của một yêu cầu đã có |
 
-`fugue_ui_list_screens` trả thêm khung nhìn và hành động mà phiên dùng được. Không có tool riêng cho từng module ở lớp này.
+`fugue_ui_list_screens()` trả bản tóm tắt: module, màn, hành động, mỗi thứ một dòng. `fugue_ui_list_screens(module)` trả chi tiết của một module. Nhờ vậy số module tăng mà mỗi lần gọi không phình ra; mỗi kết quả tối đa 32 KiB. Không có tool riêng cho từng module ở lớp này.
+
+**`target` thay cho `item_id`.** Ở §3 đến §12, `item_id` đọc là `target` có một khoá. Lý do: nhiều đối tượng cần nhiều khoá (kết nối, database, schema, bảng), và ghép chúng vào một chuỗi thì mỗi module lại tự đặt luật escape, dễ vượt 256 byte.
 
 ### 14.2 Module đăng ký gì
 
+Thêm một module chỉ gồm hai việc: **đăng ký ở host** và **một adapter ở app** (UIA-39).
+
 | Đăng ký | Nội dung |
 | --- | --- |
-| Màn | Như §3.1, thêm danh sách `views` |
-| Loại kết quả | Màn có `item_kind` là kết quả; module giữ dữ liệu, kiểm quyền thấy theo phiên và workspace |
-| Hành động nhờ được | `id` dạng `module.action`; schema args không có secret; `changes` (có thay đổi gì không); validator; schema kết cục |
+| Màn | Như §3.1, thêm `views`, `target` (các khoá, mỗi khoá có tên, kiểu và giới hạn; tổng tối đa 2 KiB), và `user_only`: tên các ô agent không điền được, để agent biết phải nhờ user |
+| `resolve(workspace, target)` | Đối chiếu với đối tượng có thật, kiểm quyền thấy, trả khoá chuẩn và ảnh chụp đã lưu. Không có và không thấy được là cùng một câu trả lời |
+| `load(target)` | `auto` hoặc `on_click`: màn có được tự đọc dữ liệu khi mở không (UIA-24). Host quyết định, app chỉ làm theo |
+| Loại kết quả | Màn nhận `result_id`; dữ liệu nằm trong kho kết quả chung (UIA-25) |
+| Hành động | `id` dạng `module.action`, **gắn với một màn đã đăng ký** và dùng lại `target` cùng field của màn đó, nên không có schema thứ hai |
+| `effect(target, draft)` | `read` hoặc `change`, tính theo nội dung chứ không cố định theo hành động (UIA-30) |
+| `describe(target, draft)` | Tiêu đề, nhãn đối tượng, nhãn môi trường và vài dòng tóm tắt do host dựng, để Inbox và chat vẽ thẻ mà không cần code riêng của module |
+| Kết cục | Số đếm, field riêng, và field còn đổi sau khi xong, khai theo khung ở §14.5 |
 
-Kiểu field mới `code`: nhiều dòng, chỉ cho phép xuống dòng và tab trong các ký tự điều khiển, vẫn từ chối Cf và bidi, tối đa 64 KiB. Dùng cho SQL, lệnh shell, body request. `CRLF` được đổi thành xuống dòng trước khi kiểm. Màn hay hành động có field `code` có giới hạn dung lượng 64 KiB thay cho 8 KiB; các field khác cộng lại vẫn tối đa 8 KiB. Giới hạn args dạng JSON của `fugue_ui_prefill` và `fugue_ui_request` là 256 KiB, vì JSON escape làm nội dung dài ra; các tool khác giữ giới hạn args của mình.
+**Kiểu field** đầy đủ. Các kiểu của §3.2a giữ nguyên luật, trừ chỗ ghi dưới đây:
+
+| Kiểu | Luật |
+| --- | --- |
+| `text`, `enum`, `bool`, `path`, `ref` | Như §3.2a |
+| `int` | Số nguyên 64 bit trong khoảng của module, có thể âm nếu khoảng cho phép (offset, mốc thời gian) |
+| `code` | Nhiều dòng; chỉ cho phép xuống dòng và tab trong các ký tự điều khiển, vẫn từ chối Cf và bidi. Khai `language` để app tô màu. `CRLF` đổi thành xuống dòng trước khi kiểm. Dùng cho SQL, lệnh shell, body request, nội dung message |
+| `rows` | Danh sách dòng có cột đã khai; mỗi cột thuộc một kiểu khác `rows` và `code`. Tối đa 100 dòng, 8 cột. Dùng cho header, tham số, biến. Mỗi ô qua đủ luật của kiểu, kiểm secret, và một validator theo dòng |
+| `secret_ref` | **Tên** một secret trong kho, thấy được từ workspace; không bao giờ là giá trị. Là kiểu duy nhất được đặt tên field giống secret. Chọn tên không cấp quyền dùng: luật duyệt của module vẫn áp |
+
+**Vai trò của field** (`role`), thay cho danh sách viết riêng cho từng module:
+
+| `role` | Lớp chung tự làm |
+| --- | --- |
+| `endpoint` | Áp UIA-14: tô nổi trong bảng đối chiếu, bỏ secret đã lưu khi agent đổi |
+| `trust_anchor` | Như `endpoint`, thêm cờ "trust anchor changed" |
+
+Dung lượng bản nháp: 8 KiB; màn có field `code` thì các field `code` cộng lại thêm tối đa 64 KiB. Args dạng JSON của `fugue_ui_prefill` và `fugue_ui_request` tối đa 256 KiB, vì JSON escape làm nội dung dài ra; các tool khác giữ giới hạn của mình.
 
 ### 14.3 Quyết định
 
 | ID | Quyết định |
 | --- | --- |
 | UIA-23 | Lớp UI chỉ có bốn việc ở §14.1. Lớp này vẫn không gọi Save, Delete, Trust, Test hay hành động nào (UIA-10). Module muốn agent tự thay đổi thì làm **tool riêng kèm thẻ duyệt**, không đi qua lớp UI |
-| UIA-24 | **Không có gì agent viết được chạy khi user chưa bấm.** Mở màn chỉ đọc những gì module đã lưu, hoặc chạy **lệnh đọc do host tự sinh** mà trang của module cho phép rõ ràng; lệnh đó không chứa giá trị nào của agent ngoài `item_id` đã được host đối chiếu với đối tượng có thật. Giá trị agent đưa chỉ nằm trong ô nhập |
-| UIA-25 | Dữ liệu kết quả do host giữ trong RAM, có giới hạn, bỏ khi vault khoá hoặc phiên kết thúc. Agent không lấy được thêm dữ liệu qua lớp UI |
-| UIA-26 | Yêu cầu nhờ làm do **interaction owner** giữ (kind mới `action`): hiện trong chat và Inbox, có nút mở màn của module và nút từ chối, chờ được cả khi chưa có cửa sổ. Mỗi phiên một yêu cầu chưa kết thúc, **đếm riêng** với thẻ duyệt tool của Fugue để không chặn thẻ đó; hạn 30 phút để user bắt đầu (UIA-33) |
-| UIA-27 | Kết cục do **service của module trong host** ghi, không nhận từ client. Service phải **nhận** yêu cầu (`waiting` sang `running`) trước khi chạy; chỉ lần nhận đầu tiên thành công, nên `request_id` dùng một lần để chạy. Sau đó module chỉ được cập nhật field đã khai là còn đổi, ví dụ trạng thái transaction |
-| UIA-28 | Kết cục chỉ gồm trạng thái, số đếm, mã lỗi, thông báo đã che và các field module khai báo, tối đa 4 KiB. Vượt thì giữ phần lỗi và số tổng, ghi số mục đã lược bớt. **Field `code` user đã sửa** có giới hạn riêng (UIA-38). **Nội dung dữ liệu không tự về agent**; user gửi bằng "Ask agent" |
-| UIA-29 | Màn của module nêu rõ, trước khi user bấm, **những gì** sẽ được gửi cho agent; nội dung câu này đổi theo khi user sửa field `code` (UIA-38) |
-| UIA-30 | Hành động có `changes = true` bị từ chối ở mode Plan. Mất kết quả sau khi đã chạy thì trả `outcome_unknown`, không bao giờ chạy lại |
+| UIA-24 | **Không có gì agent viết được chạy khi user chưa bấm.** Mở màn chỉ đọc những gì module đã lưu, hoặc khi `load` là `auto` thì chạy **lệnh đọc do host tự sinh** mà trang của module cho phép rõ ràng. Lệnh đó không chứa giá trị nào của agent ngoài `target` đã qua `resolve`, và không được để lại dấu vết ở phía bên kia, ví dụ commit offset của consumer group |
+| UIA-25 | **Một kho kết quả chung** trong host: module gửi dữ liệu và loại kết quả, kho cấp `result_id` ngẫu nhiên gắn với phiên và workspace. Chỉ trong RAM; mỗi module tối đa 20 kết quả mỗi phiên và 16 MiB, cả host 64 MiB, cũ nhất bỏ trước; bỏ khi vault khoá hoặc phiên kết thúc. App đọc nội dung qua RPC có kiểu của module. Agent không lấy được thêm dữ liệu qua lớp UI |
+| UIA-26 | Yêu cầu nhờ làm do **interaction owner** giữ (kind mới `action`): hiện trong chat và Inbox, có nút mở màn của module và nút từ chối, chờ được cả khi chưa có cửa sổ. Mỗi phiên tối đa **1 yêu cầu `waiting` và 4 yêu cầu `running`**, đếm riêng với thẻ duyệt tool của Fugue để không chặn thẻ đó |
+| UIA-27 | Kết cục do **service của module trong host** ghi, không nhận từ client. RPC của module mang `request_id`; service phải **nhận** yêu cầu (`waiting` sang `running`) kèm `target` và nội dung sắp chạy, rồi mới chạy. Chỉ lần nhận đầu tiên thành công. Module kết thúc mà không ghi kết cục thì lớp chung ghi `outcome_unknown` |
+| UIA-28 | Kết cục theo khung chung ở §14.5, tối đa 4 KiB. Vượt thì giữ phần lỗi và số tổng, ghi số mục đã lược bớt. Nội dung user đã sửa có giới hạn riêng (UIA-38). **Nội dung dữ liệu không tự về agent**; user gửi bằng "Ask agent" |
+| UIA-29 | Màn nêu rõ, trước khi user bấm, **những gì** sẽ được gửi cho agent; câu này do lớp chung dựng và đổi theo khi user sửa (UIA-38) |
+| UIA-30 | `effect = change` bị từ chối ở mode Plan. `effect` tính lúc agent gọi **và tính lại trên nội dung thật lúc user bắt đầu**, vì user có thể đổi một lệnh đọc thành lệnh ghi. Mất kết quả sau khi đã chạy thì trả `outcome_unknown`, không bao giờ chạy lại |
 | UIA-31 | Banner, không cướp focus, rate limit, audit chỉ tên field, vai trò (UIA-18) áp cho cả bốn việc |
 | UIA-32 | Định nghĩa tool và registry không chứa type của MCP và không nêu vendor, để native harness dùng thẳng |
 | UIA-33 | **Vòng đời** theo §14.4. Hạn 30 phút chỉ áp cho `waiting`; khi user đã bắt đầu thì yêu cầu không hết hạn nữa. Một lời gọi chờ tối đa 30 phút; lúc đó còn `running` thì trả `running` kèm `request_id` |
-| UIA-34 | **Nối lại, không hỏi lần hai.** Mất kết nối giữa lời gọi không huỷ yêu cầu. Cùng phiên gọi lại với cùng hành động và cùng args thì nối vào yêu cầu chưa kết thúc, hoặc nhận kết cục chưa từng được trả về cho agent; chỉ khi không có cả hai mới tạo yêu cầu mới |
+| UIA-34 | **Nối lại, không hỏi lần hai.** Mất kết nối giữa lời gọi không huỷ yêu cầu. Cùng phiên gọi lại với cùng hành động, `target` và `draft` thì nối vào yêu cầu chưa kết thúc, hoặc nhận kết cục chưa từng được trả về cho agent; chỉ khi không có cả hai mới tạo yêu cầu mới |
 | UIA-35 | **Giữ trạng thái** trong RAM tới khi phiên kết thúc, tối đa 20 yêu cầu đã xong mỗi phiên, cũ nhất bỏ trước. `request_id` không còn hoặc của phiên khác đều trả cùng `unknown_request`, kể cả sau khi host khởi động lại; mô tả tool nói rõ kết quả này **không** có nghĩa là hành động chưa chạy |
 | UIA-36 | **Vault khoá, user dừng lượt hoặc phiên kết thúc:** yêu cầu `waiting` thành `withdrawn`. Yêu cầu `running` không bị đổi bởi việc dừng lượt; nếu vault khoá hay host dừng làm mất kết quả thì là `outcome_unknown`. Khi vault khoá, host bỏ nội dung đang giữ và chỉ giữ trạng thái |
-| UIA-37 | Descriptor của `fugue_ui_request` là `risk = read`, `confirm = never`: bản thân yêu cầu đã là lúc hỏi user, nên không có thẻ duyệt thứ hai. Mode Plan được kiểm riêng theo `changes` (UIA-30), đọc mode lúc gọi và một lần nữa khi user bắt đầu |
-| UIA-38 | **Field `code` user có sửa thì agent nhận bản đã chạy.** Kết cục có `edited`. Không sửa: `edited = false`, không kèm nội dung. Có sửa: `edited = true` kèm bản đã chạy, đã che secret, tối đa 16 KiB ngoài 4 KiB của kết cục; dài hơn thì cắt và đặt `truncated`. Bộ che không nhận ra dữ liệu thường mà user gõ tay, nên câu báo ở UIA-29 là bắt buộc |
+| UIA-37 | Descriptor của `fugue_ui_request` là `risk = read`, `confirm = never`: bản thân yêu cầu đã là lúc hỏi user, nên không có thẻ duyệt thứ hai. Mode Plan được kiểm riêng theo `effect` (UIA-30) |
+| UIA-38 | **User sửa gì thì agent biết nấy.** Host so `target` và nội dung đã chạy với yêu cầu của agent. Kết cục có `edited`: tên các khoá và field đã đổi kèm giá trị đã chạy, đã che secret, tối đa 16 KiB ngoài 4 KiB của kết cục; dài hơn thì cắt và đặt `truncated`. Không sửa thì danh sách rỗng. Đổi `target` (kết nối, môi trường, cluster) luôn được báo. Ô `user_only` chỉ báo tên, không báo giá trị. Bộ che không nhận ra dữ liệu thường mà user gõ tay, nên câu báo ở UIA-29 là bắt buộc |
+| UIA-39 | **Thêm module không sửa lớp chung.** `uiactions`, lớp tool, interaction, proto của lớp UI và Inbox không chứa tên hay type của module nào; arch rule chặn. Nếu một module mới cần sửa các chỗ đó thì là thiếu sót của trang này và phải sửa thiết kế trước, không thêm nhánh riêng |
+| UIA-40 | **Đích luôn tường minh.** `prefill` và `request` nhận `target`; không có `target` nghĩa là form mới, không đoán theo màn mở gần nhất. Mute, rate limit khi bị từ chối, và quyền điền vào item do chính phiên mở (UIA-15) tính theo cặp màn và `target`: từ chối bản nháp ở một tab không tắt tiếng tab khác |
+| UIA-41 | **Host và app có thể lệch phiên bản.** App báo các màn nó vẽ được khi subscribe. Màn app chưa vẽ được thì tool trả `not_supported`, không báo `delivered`. Event và RPC của lớp UI dùng message proto, chỉ thêm field, và app bỏ qua giá trị nó không biết. Event mang sẵn kiểu, nhãn và `role` của field, nên app không giữ bản sao registry |
+| UIA-42 | **Việc kéo dài.** Hành động có thể chạy không hạn (theo dõi log, đọc message liên tục) phải đặt giới hạn, hoặc là `done` ngay khi đã bắt đầu và nói rõ điều đó trong kết cục. Hành động dài có giới hạn (sync một ứng dụng) giữ `running`; module có thể cập nhật một dòng tiến độ tối đa 200 byte |
 
 Audit (UIA-12) ghi vào log của host, chỉ gồm tên và mã, không có giá trị; hành động nhờ làm ghi lúc tạo, lúc bắt đầu và lúc kết thúc.
-
-Các module sau có thể đăng ký hành động cùng cách, ví dụ chạy lệnh SSH, gửi request API, sync ArgoCD; đó là việc của trang module, không được chốt ở đây.
 
 ### 14.4 Vòng đời của một yêu cầu
 
@@ -353,7 +381,7 @@ waiting ─ user bắt đầu ──> running ──> done | outcome_unknown
 | Trạng thái | Nghĩa với agent |
 | --- | --- |
 | `waiting` | User chưa bắt đầu |
-| `running` | User đã bắt đầu, chưa có kết quả |
+| `running` | User đã bắt đầu, chưa có kết quả; có thể kèm một dòng tiến độ |
 | `done` | Đã thực hiện, kèm kết cục của module; kết cục có thể là một lỗi |
 | `declined` | User bấm nút từ chối; không có gì chạy |
 | `expired` | Quá 30 phút mà user chưa bắt đầu; không có gì chạy |
@@ -362,15 +390,45 @@ waiting ─ user bắt đầu ──> running ──> done | outcome_unknown
 
 Gọi với `request_id` trả ngay trạng thái mới nhất, không chờ.
 
-### 14.5 Evidence
+### 14.5 Khung kết cục
+
+| Phần | Nội dung |
+| --- | --- |
+| `result` | `ok`, `failed` hoặc `partial` |
+| `counts` | Các số đếm module đã khai, ví dụ số dòng, số message |
+| `error` | Mã ổn định và thông báo đã che |
+| `items` | Từng bước khi hành động gồm nhiều bước (statement, message, resource): cùng ba phần trên cho mỗi bước |
+| `fields` | Field riêng module đã khai, ví dụ trạng thái transaction, mã HTTP, offset. Field khai là còn đổi được module cập nhật sau `done` |
+| `edited` | Theo UIA-38 |
+
+Lớp chung dựng khung, áp giới hạn và che; module chỉ điền giá trị.
+
+### 14.6 Thử thiết kế với các module
+
+Bảng này để kiểm rằng khung đủ chung, **không chốt** phạm vi của module nào; trang của module quyết định. Kafka chưa có trang thiết kế, chỉ là ví dụ.
+
+| Module | `target` | Field đáng chú ý | Kết quả | Hành động có thể có | Tự đọc khi mở |
+| --- | --- | --- | --- | --- | --- |
+| SSH | cấu hình | `host`, `port`, `key_path` | | chạy một lệnh (`code`) | Chỉ dữ liệu đã lưu |
+| Secrets | | không có | | | Chỉ tên |
+| Database | kết nối, database, schema, bảng | SQL (`code`), ô lọc | bảng kết quả | chạy SQL | Bảng thường: có. View: chờ bấm |
+| API client | môi trường, request | URL, header và biến (`rows`), body (`code`), credential (`secret_ref`) | phản hồi | gửi request; `effect` theo method | Không bao giờ tự gửi |
+| ArgoCD | profile, ứng dụng | form tạo ứng dụng | diff, log | sync (kéo dài, có tiến độ) | Trạng thái đã có |
+| Kafka | cluster, topic, partition | khoá, header (`rows`), nội dung (`code`), offset (`int`) | lô message | gửi message, đặt lại offset | Chỉ đọc không commit offset |
+| Code | root, đường dẫn, dòng | không có | | | Có |
+
+### 14.7 Evidence
 
 | ID | Nội dung |
 | --- | --- |
-| **UIA-E18** | Một module giả đăng ký màn, khung nhìn, kết quả và hành động; cả bốn việc chạy mà lớp UI không import service của module |
-| **UIA-E19** | Không việc nào trong bốn việc tạo thay đổi khi user chưa bấm; field `code` giữ xuống dòng, từ chối bidi |
-| **UIA-E20** | Kết cục do host ghi; client khai kết cục, `request_id` dùng lại, phiên khác và lần thực hiện thứ hai đều bị từ chối hoặc bỏ qua; kết cục không chứa dữ liệu |
+| **UIA-E18** | **Hai module giả có hình dạng khác nhau** (một kiểu bảng dữ liệu nhiều khoá, một kiểu message có `rows`, `secret_ref` và hành động kéo dài) đăng ký và dùng đủ bốn việc mà không sửa dòng nào của lớp chung; arch test báo lỗi khi lớp chung nhắc tên hay import một module |
+| **UIA-E19** | Không việc nào trong bốn việc tạo thay đổi khi user chưa bấm; field `code` giữ xuống dòng, từ chối bidi; màn `on_click` không đọc gì trước khi bấm |
+| **UIA-E20** | Kết cục do host ghi; client khai kết cục, `request_id` dùng lại, phiên khác và lần thực hiện thứ hai đều bị từ chối hoặc bỏ qua; kết cục không chứa dữ liệu; module dừng giữa chừng cho `outcome_unknown` |
 | **UIA-E21** | Clock giả: bắt đầu ở phút 29 và xong ở phút 31 cho `done`, không `expired`; lời gọi chờ đủ 30 phút khi đang chạy trả `running` |
-| **UIA-E22** | Đứt kết nối rồi gọi lại cùng args nối vào yêu cầu cũ hoặc nhận kết cục chưa trả, không tạo yêu cầu thứ hai; `request_id` lạ, của phiên khác và sau khi host khởi động lại đều cho `unknown_request` |
-| **UIA-E23** | Vault khoá và dừng lượt: đang chờ thành `withdrawn`; đang chạy mà mất kết quả thành `outcome_unknown`; nội dung đã giữ bị bỏ khi khoá |
-| **UIA-E24** | Mode Ask không hiện thẻ duyệt thứ hai; mode Plan từ chối hành động có `changes = true`, kể cả khi đổi sang Plan lúc đang chờ; một yêu cầu đang chờ không chặn thẻ duyệt tool của cùng phiên |
-| **UIA-E25** | Không sửa thì không kèm nội dung; có sửa thì kèm bản đã chạy, đã che; quá 16 KiB thì cắt và có `truncated`; kết cục quá 4 KiB vẫn giữ lỗi và số tổng |
+| **UIA-E22** | Đứt kết nối rồi gọi lại cùng nội dung nối vào yêu cầu cũ hoặc nhận kết cục chưa trả, không tạo yêu cầu thứ hai; `request_id` lạ, của phiên khác và sau khi host khởi động lại đều cho `unknown_request` |
+| **UIA-E23** | Vault khoá và dừng lượt: đang chờ thành `withdrawn`; đang chạy mà mất kết quả thành `outcome_unknown`; nội dung và kết quả đã giữ bị bỏ khi khoá |
+| **UIA-E24** | Mode Ask không hiện thẻ duyệt thứ hai; mode Plan từ chối `effect = change`, kể cả khi đổi sang Plan lúc đang chờ hoặc khi user sửa lệnh đọc thành lệnh ghi; yêu cầu đang chờ hay đang chạy không chặn thẻ duyệt tool của cùng phiên |
+| **UIA-E25** | Không sửa thì `edited` rỗng; sửa `code`, một ô trong `rows` hay `target` đều được báo đúng giá trị đã chạy, đã che; quá 16 KiB thì cắt và có `truncated`; kết cục quá 4 KiB vẫn giữ lỗi và số tổng |
+| **UIA-E26** | `target` nhiều khoá: thiếu khoá, khoá lạ, đối tượng không có và của workspace khác bị từ chối; hai tab cùng màn khác `target` nhận đúng bản nháp của mình; mute một tab không ảnh hưởng tab kia |
+| **UIA-E27** | `rows` và `secret_ref`: giá trị secret trong một ô bị từ chối; tên secret không thấy được bị từ chối; quá số dòng bị từ chối |
+| **UIA-E28** | App không khai màn thì `not_supported`; kho kết quả: một module dùng hết phần của mình không đẩy kết quả của module khác, và `result_id` của phiên khác bị từ chối |

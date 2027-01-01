@@ -5,7 +5,7 @@ description: Agent làm được việc của module Database qua tool của hos
 
 # Agent điều khiển module Database
 
-Trạng thái: **v0.2 (2027-01-01), chủ dự án duyệt.** Chưa có code. Chủ dự án yêu cầu agent điều khiển hoàn toàn module Database, kể cả UI, mọi thay đổi dữ liệu đều hỏi quyền, và chọn hướng "qua host, UI hiện lên". Khi duyệt, chủ dự án yêu cầu lớp điều khiển UI phải chung cho mọi module; v0.2 vì thế dùng [lớp UI chung](/dev-kit/core-harness/agent-ui#14-lớp-điều-khiển-ui-chung-v03) thay cho hai tool riêng của v0.1. **v0.3 (2027-01-01), chủ dự án duyệt:** agent nhận SQL user đã sửa, vòng đời của yêu cầu theo lớp UI chung, view chỉ tải khi user bấm, và mode Plan được kiểm trước `Decide`.
+Trạng thái: **v0.2 (2027-01-01), chủ dự án duyệt.** Chưa có code. Chủ dự án yêu cầu agent điều khiển hoàn toàn module Database, kể cả UI, mọi thay đổi dữ liệu đều hỏi quyền, và chọn hướng "qua host, UI hiện lên". Khi duyệt, chủ dự án yêu cầu lớp điều khiển UI phải chung cho mọi module; v0.2 vì thế dùng [lớp UI chung](/dev-kit/core-harness/agent-ui#14-lớp-điều-khiển-ui-chung-v03) thay cho hai tool riêng của v0.1. **v0.3 (2027-01-01), chủ dự án duyệt:** agent nhận SQL user đã sửa, vòng đời của yêu cầu theo lớp UI chung, view chỉ tải khi user bấm, và mode Plan được kiểm trước `Decide`. **v0.4 (2027-01-01), PM chốt theo uỷ quyền:** dùng `target` nhiều khoá, kho kết quả và khung kết cục chung của lớp UI v0.5.
 
 Trang này **thay** [Database](/dev-kit/core-harness/database) §9 và §10. Nó không đổi UIA-01 và UIA-10 cho lớp UI; agent lưu hay xoá kết nối bằng tool riêng ở §5.2.
 
@@ -98,10 +98,10 @@ Descriptor có `confirm = always`, nên không có grant cho cả phiên.
 
 ### 5.3 Nhờ user chạy
 
-Dùng `fugue_ui_request` với hành động `database.run_sql` (`changes = true`) khi user phải tự chạy, thường là ghi trên `prod`. Args: kết nối, database, SQL (field `code`) và một lý do ngắn, hiện có nhãn là lời của agent. Lời gọi **chờ** cho tới khi user chạy hoặc từ chối.
+Dùng `fugue_ui_request` với hành động `database.run_sql` (`effect` luôn là `change`) khi user phải tự chạy, thường là ghi trên `prod`. Hành động gắn với màn `database.console`. `target`: kết nối, database. Field: SQL (`code`) và một lý do ngắn, hiện có nhãn là lời của agent. Lời gọi **chờ** cho tới khi user chạy hoặc từ chối.
 
 - **DBA-18** SQL hiện trong một tab nháp riêng, có nút Chạy, nút Không chạy và dòng "Trạng thái, số dòng và lỗi sẽ được gửi cho agent". Khi user sửa SQL, dòng này đổi ngay thành "Trạng thái, số dòng, lỗi và SQL bạn đã sửa sẽ được gửi cho agent"; không muốn gửi thì user chạy ở tab của mình. Không có gì tự chạy. Lần chạy là của user, trong session của user, với các cảnh báo như mọi lần user chạy. Chỉ được nhờ, không được duyệt thay.
-- **DBA-19** Agent tự nhận, cho mỗi statement: đã chạy hay lỗi, số dòng bị ảnh hưởng, mã lỗi và thông báo đã che (lớp 6 của §9 trang Database), và trạng thái transaction (đã commit, đã rollback, hay còn mở). Kèm `edited`: user không sửa thì không gửi lại SQL; user có sửa thì gửi **SQL thực sự đã chạy**, đã che secret, tối đa 16 KiB, dài hơn thì cắt và ghi rõ (UIA-38). Nhiều statement quá 4 KiB thì giữ statement lỗi và số tổng, ghi số statement đã lược bớt.
+- **DBA-19** Agent tự nhận, cho mỗi statement: đã chạy hay lỗi, số dòng bị ảnh hưởng, mã lỗi và thông báo đã che (lớp 6 của §9 trang Database), và trạng thái transaction (đã commit, đã rollback, hay còn mở). Kèm `edited` (UIA-38): user không sửa thì không gửi lại SQL; user có sửa thì gửi **SQL thực sự đã chạy**, đã che secret, tối đa 16 KiB, dài hơn thì cắt và ghi rõ; user đổi kết nối hay database thì cũng báo. Mỗi statement là một mục `items` của khung kết cục chung; trạng thái transaction là field còn đổi sau khi xong. Nhiều statement quá 4 KiB thì giữ statement lỗi và số tổng, ghi số statement đã lược bớt.
 - **Dữ liệu trong dòng không tự gửi**, kể cả từ `RETURNING` hay `SELECT`. User muốn gửi thì dùng "Ask agent": xem trước nội dung, tối đa 50 dòng đã che.
 - Chỉ lần chạy bằng nút Chạy đầu tiên của tab đó được báo. Các lần chạy sau và mọi query khác của user không tới agent.
 - Còn transaction mở thì agent được báo là **chưa commit**. Gọi lại với `request_id` để lấy trạng thái mới nhất; module cập nhật khi user commit, rollback hoặc session đóng.
@@ -111,12 +111,12 @@ Dùng `fugue_ui_request` với hành động `database.run_sql` (`changes = true
 
 Module Database không có tool hiển thị riêng. Nó đăng ký vào lớp UI chung, và agent dùng `fugue_ui_open`, `fugue_ui_prefill`:
 
-| Màn | Dùng để |
-| --- | --- |
-| `database.connection` | Mở hay điền form, để user gõ mật khẩu |
-| `database.table` | Một bảng, các khung nhìn `data`, `columns`, `indexes`, `foreign_keys`, `ddl`; ô lọc là field `code` |
-| `database.result` | Kết quả một lần `fugue_db_query` của phiên |
-| `database.console` | SQL nháp, field `code` |
+| Màn | `target` | Dùng để |
+| --- | --- | --- |
+| `database.connection` | kết nối; trống là tạo mới | Mở hay điền form, để user gõ mật khẩu |
+| `database.table` | kết nối, database, schema, bảng | Một bảng, các khung nhìn `data`, `columns`, `indexes`, `foreign_keys`, `ddl`; ô lọc là field `code` |
+| `database.result` | `result_id` | Kết quả một lần `fugue_db_query` của phiên |
+| `database.console` | kết nối, database | SQL nháp, field `code` |
 
 ## 6. Quyền
 
@@ -131,12 +131,12 @@ Module Database không có tool hiển thị riêng. Nó đăng ký vào lớp U
 
 - Mỗi lần gọi một kết nối mới rồi đóng, như §9 của trang Database.
 - Model chỉ nhận bản đã che, tối đa 200 dòng và 32 KB.
-- Host giữ phần đã đọc, chưa che, **chỉ trong RAM** để app hiển thị: tối đa 20 lần gọi mỗi phiên và 16 MiB mỗi host; bỏ khi vault khoá, phiên kết thúc hoặc host dừng. App đọc qua RPC chỉ cho principal `local`.
+- Host giữ phần đã đọc, chưa che, **chỉ trong RAM** để app hiển thị: trong kho kết quả chung (UIA-25): tối đa 20 lần gọi mỗi phiên và 16 MiB cho module này; bỏ khi vault khoá, phiên kết thúc hoặc host dừng. App đọc qua RPC chỉ cho principal `local`.
 
 ## 8. UI
 
 - **DBA-11** Mọi việc hiển thị đi qua [lớp UI chung](/dev-kit/core-harness/agent-ui#14-lớp-điều-khiển-ui-chung-v03), theo các luật của nó (UIA-23 đến UIA-32).
-- **DBA-12** Mở bảng chỉ chạy `SELECT` do Fugue sinh, không kèm filter của agent, và app mở tab đó ở session `READ ONLY`. Chỉ **bảng thường và bảng partition** tự tải dữ liệu. View, materialized view, foreign table, và bảng partition có nhánh là foreign table thì mở màn mà chưa tải, user bấm "Tải dữ liệu" mới chạy: đọc chúng có thể gọi hàm, chạm server khác hoặc rất nặng. Tên bảng trong `item_id` được host đối chiếu với catalog và quote, không ghép chuỗi. Filter agent gợi ý chỉ được **điền vào ô lọc**; user bấm Enter mới chạy. Muốn tự hiện dữ liệu đã lọc thì agent dùng `fugue_db_query` rồi mở kết quả của lần gọi đó.
+- **DBA-12** Mở bảng chỉ chạy `SELECT` do Fugue sinh, không kèm filter của agent, và app mở tab đó ở session `READ ONLY`. Chỉ **bảng thường và bảng partition** tự tải dữ liệu. View, materialized view, foreign table, và bảng partition có nhánh là foreign table thì mở màn mà chưa tải, user bấm "Tải dữ liệu" mới chạy: đọc chúng có thể gọi hàm, chạm server khác hoặc rất nặng. Đây là `load` của màn `database.table` (UIA-24). Các khoá của `target` được host đối chiếu với catalog và quote, không ghép chuỗi. Filter agent gợi ý chỉ được **điền vào ô lọc**; user bấm Enter mới chạy. Muốn tự hiện dữ liệu đã lọc thì agent dùng `fugue_db_query` rồi mở kết quả của lần gọi đó.
 - **DBA-13** SQL nháp của agent nằm trong console, không tự chạy. Ký tự điều khiển và bidi hiện thấy được.
 - **DBA-14** Tab kết quả của agent hiện đúng các dòng host giữ, có nhãn "agent" và tên phiên. "Chạy lại" là lần chạy của user, trong session của user.
 - Mỗi lần gọi là một dòng trong panel hoạt động: tool, kết nối, SQL, số dòng, thời gian, lỗi.
