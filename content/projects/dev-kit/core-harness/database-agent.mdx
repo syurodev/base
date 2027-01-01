@@ -1,0 +1,185 @@
+---
+title: Agent điều khiển module Database
+description: Agent làm được việc của module Database qua tool của host, chạy trên kết nối riêng, hỏi quyền mọi thay đổi, còn app hiển thị cho user; cùng một lớp tool cho vendor runtime và native harness.
+---
+
+# Agent điều khiển module Database
+
+Trạng thái: **v0.2 (2027-01-01), chủ dự án duyệt.** Chưa có code. Chủ dự án yêu cầu agent điều khiển hoàn toàn module Database, kể cả UI, mọi thay đổi dữ liệu đều hỏi quyền, và chọn hướng "qua host, UI hiện lên". Khi duyệt, chủ dự án yêu cầu lớp điều khiển UI phải chung cho mọi module; v0.2 vì thế dùng [lớp UI chung](/dev-kit/core-harness/agent-ui#14-lớp-điều-khiển-ui-chung-v03) thay cho hai tool riêng của v0.1.
+
+Trang này **thay** [Database](/dev-kit/core-harness/database) §9 và §10. Nó không đổi UIA-01 và UIA-10 cho lớp UI; agent lưu hay xoá kết nối bằng tool riêng ở §5.2.
+
+## 1. Mục đích
+
+User nói việc cần làm ("xem đơn hàng lỗi hôm qua", "thêm cột này", "tạo kết nối tới replica"), agent tự làm bằng tool của Fugue, user **nhìn thấy** trong app và **quyết định** mọi thay đổi. Sau này native harness dùng đúng các tool đó.
+
+## 2. Phạm vi
+
+**Mục tiêu**
+
+- Agent đọc, ghi, quản lý kết nối, export và mở màn hình của module Database.
+- Khi agent nhờ user tự chạy một câu, agent nhận được kết cục của lần chạy đó.
+- Mọi thay đổi hỏi quyền từng lần, ở mọi approval mode, kể cả Full.
+- Một lớp tool trong host, không gắn với vendor hay MCP.
+
+**Không làm**
+
+- Agent không gõ và không thấy mật khẩu. Cần mật khẩu thì app mở form cho user gõ.
+- Agent không đụng session của user: không chạy trong đó, không commit, rollback hay huỷ thay user.
+- Agent không tạo hay sửa cấu hình SSH (module SSH), không tạo kết nối scope Global.
+- MySQL và MariaDB để sau; trang này áp cho PostgreSQL trước.
+
+**Không được xảy ra** (có thì coi là hỏng, dù tool vẫn chạy)
+
+- Có thay đổi nào tới database hay tới cấu hình kết nối mà user chưa bấm đồng ý.
+- SQL do agent viết chạy trong session của user mà user không tự bấm chạy.
+- Agent tự nới được giới hạn đang áp lên chính nó.
+
+**Giới hạn phải nói thật:** các luật này chỉ áp cho tool của Fugue. Tool của vendor (shell) do vendor quản (VR-05). Fugue không bao giờ đưa thông tin đăng nhập cho agent, nhưng nếu agent tự có được nó từ nơi khác (ví dụ file `.env` trong workspace) thì có thể đi vòng qua Fugue. Role database chỉ đọc vẫn là bức tường thứ nhất.
+
+## 3. Các cách đã cân nhắc
+
+| Cách | Đánh đổi |
+| --- | --- |
+| **A. Qua host, UI hiện lên** (đã chọn) | Mọi quyền kiểm ở host, chạy được khi app đóng (trừ phần hiển thị). Agent không thấy transaction user đang mở |
+| B. Chung tab với user | Thấy đúng thứ user thấy, nhưng agent có thể commit nhầm việc user làm dở, và `SET` hay transaction rò giữa hai bên |
+| C. Agent tự bấm nút như người | Host không phân biệt được ai bấm Run hay Commit, nên không hỏi quyền được |
+
+## 4. Một lớp tool trong host
+
+```text
+vendor (MCP bridge) ─┐
+                     ├─> lớp tool database (host) ─> service database, cùng hàm mà app gọi
+native harness ──────┘            │
+                                  └─> interaction (thẻ duyệt), audit, topic ui cho app
+```
+
+- **DBA-01** Định nghĩa tool nằm trong host, không chứa type của MCP và không nêu vendor. Mỗi tool có tên, version, JSON Schema vào và ra, mô tả, `risk`, `confirm`, group `db`, giới hạn result và timeout ([tool system §2](/dev-kit/core-harness/tool-system#2-contract-của-một-tool), [interaction §3.1](/dev-kit/core-harness/interaction#31-descriptor)).
+- **DBA-02** Hai pha: `Prepare(args, caller)` trả `sẵn sàng`, `cần duyệt` (kèm nội dung thẻ) hoặc `từ chối`, không có tác động; `Execute(plan, receipt)` không hỏi gì thêm. Điều này làm T-03 ngay từ đầu, không phải refactor sau.
+- **DBA-03** `caller` (phiên, workspace, approval mode, revision của policy) do host dựng từ token, không bao giờ lấy từ args.
+- **DBA-04** Result có ba kênh (T-13): `content` cho model (đã che, đã cắt), `structured`, và `details` chỉ cho app (bản xem chưa che, yêu cầu hiển thị). `details` không bao giờ tới model.
+- **DBA-05** Adapter chỉ dịch định dạng. Policy, che dữ liệu, giới hạn tốc độ và audit nằm dưới adapter.
+
+## 5. Tool
+
+Tên giữ tiền tố `fugue_db_`.
+
+### 5.1 Đọc: chạy luôn
+
+| Tool | Việc |
+| --- | --- |
+| `fugue_db_connections` | Kết nối thấy được từ workspace: id, tên, engine, nhãn, scope. Không có host, user, port hay SSH |
+| `fugue_db_schema` | Database, schema, đối tượng, cột, khoá, index, khoá ngoại, DDL; có lọc tên và `refresh`; tối đa 32 KB |
+| `fugue_db_query` | Một statement đọc, đúng mọi lớp giới hạn ở §9 của trang Database |
+| `fugue_db_explain` | Như §9 của trang Database |
+| `fugue_db_test` | Thử **kết nối đã lưu**, trả từng bước. Không nhận endpoint hay secret từ agent |
+| `fugue_db_history` | Lịch sử của chính phiên agent: chạy luôn. Lịch sử của user: hỏi mỗi lần (SQL trong đó có thể chứa dữ liệu) |
+
+### 5.2 Thay đổi: luôn hỏi, chỉ có "cho 1 lần"
+
+Descriptor có `confirm = always`, nên không có grant cho cả phiên. Mode Plan từ chối trước khi tạo thẻ.
+
+| Tool | Việc | Thẻ duyệt hiện |
+| --- | --- | --- |
+| `fugue_db_execute` | 1 đến 20 statement ghi hoặc DDL trong **một transaction**. Statement không chạy được trong transaction phải đi một mình | Kết nối, nhãn, toàn bộ SQL, loại, ước lượng `EXPLAIN` khi có |
+| `fugue_db_connection_save` | Tạo kết nối scope Workspace, hoặc sửa kết nối (kể cả Global), không có trường secret | Bảng cũ → mới; endpoint, SSL và file chứng chỉ tô nổi; ghi rõ khi là Global |
+| `fugue_db_connection_duplicate` | Nhân bản, giữ nguyên nhãn và bộ bảo vệ | Kết nối nguồn và tên mới |
+| `fugue_db_connection_delete` | Xoá kết nối | Tên, nhãn; ghi rõ khi là Global |
+| `fugue_db_history_clear` | Xoá lịch sử của một kết nối | Số mục sẽ xoá |
+| `fugue_db_export` | Ghi kết quả một statement đọc ra file **trong workspace**, tối đa 100 MiB | Kết nối, SQL, đường dẫn, định dạng |
+
+- Thẻ đặt toàn bộ nội dung vào `detail` (chỉ kind `confirm`), tối đa 64 KiB. Quá thì từ chối, không cắt.
+- Duyệt gắn với hash của đúng args. Nhãn và bản ghi kết nối được kiểm lại **lúc thực thi**; đã đổi thì từ chối.
+- `fugue_db_execute`: lỗi ở statement nào thì rollback cả lô. Mất kết quả của `COMMIT` thì trả `outcome_unknown` và **không bao giờ chạy lại**.
+- Export của agent **được che như kết quả query**, vì agent đọc được file đó. Không ghi đè file có sẵn; đường dẫn và symlink ra ngoài workspace bị từ chối.
+- Kết nối agent tạo không có mật khẩu đã lưu. Đổi endpoint thì mật khẩu đã lưu bị bỏ, cùng luật với UIA-14.
+
+### 5.3 Nhờ user chạy
+
+Dùng `fugue_ui_request` với hành động `database.run_sql` (`changes = true`) khi user phải tự chạy, thường là ghi trên `prod`. Args: kết nối, database, SQL (field `code`) và một lý do ngắn, hiện có nhãn là lời của agent. Lời gọi **chờ** cho tới khi user chạy hoặc từ chối.
+
+- **DBA-18** SQL hiện trong một tab nháp riêng, có nút Chạy, nút Không chạy và dòng "Trạng thái, số dòng và lỗi sẽ được gửi cho agent". Không có gì tự chạy. Lần chạy là của user, trong session của user, với các cảnh báo như mọi lần user chạy. Chỉ được nhờ, không được duyệt thay.
+- **DBA-19** Agent tự nhận, cho mỗi statement: đã chạy hay lỗi, số dòng bị ảnh hưởng, mã lỗi và thông báo đã che (lớp 6 của §9 trang Database), trạng thái transaction (đã commit, đã rollback, hay còn mở), và SQL thực sự đã chạy (đã che secret) kèm dấu user có sửa hay không.
+- **Dữ liệu trong dòng không tự gửi**, kể cả từ `RETURNING` hay `SELECT`. User muốn gửi thì dùng "Ask agent": xem trước nội dung, tối đa 50 dòng đã che.
+- Chỉ lần chạy bằng nút Chạy đầu tiên của tab đó được báo. Các lần chạy sau và mọi query khác của user không tới agent.
+- Còn transaction mở thì agent được báo là **chưa commit**. Gọi lại với `request_id` để lấy trạng thái mới nhất.
+- Các kết cục khác: `declined` (user bấm Không chạy), `expired` (30 phút), `outcome_unknown` (mất kết quả, **không bao giờ chạy lại**). Chưa có cửa sổ thì yêu cầu chờ trong Inbox (UIA-26).
+
+### 5.4 Hiển thị: chạy luôn, không đổi dữ liệu
+
+Module Database không có tool hiển thị riêng. Nó đăng ký vào lớp UI chung, và agent dùng `fugue_ui_open`, `fugue_ui_prefill`:
+
+| Màn | Dùng để |
+| --- | --- |
+| `database.connection` | Mở hay điền form, để user gõ mật khẩu |
+| `database.table` | Một bảng, các khung nhìn `data`, `columns`, `indexes`, `foreign_keys`, `ddl`; ô lọc là field `code` |
+| `database.result` | Kết quả một lần `fugue_db_query` của phiên |
+| `database.console` | SQL nháp, field `code` |
+
+## 6. Quyền
+
+- **DBA-06** Ghi dữ liệu trên `prod` và nhãn lạ vẫn **bị từ chối**, không hỏi (giữ DB-05). `dev`, `uat`, `stg` đi tới thẻ.
+- **DBA-07** Sửa hay xoá kết nối nhãn `prod` thì hỏi, không từ chối.
+- **DBA-08** Những việc sau **bị từ chối, dù user có thể đồng ý**; user làm trong form: bỏ hay thu hẹp mẫu cột nhạy cảm; đổi nhãn từ `prod` hoặc nhãn lạ sang `dev`, `uat`, `stg`; tắt cảnh báo prod; tạo hay sửa ra một kết nối nhãn `dev`, `uat` hoặc `stg` trong khi đã có kết nối nhãn `prod` hoặc nhãn lạ tới cùng host, cổng, database và cấu hình SSH.
+- **DBA-09** Kiểm tra role (§9 lớp 4b của trang Database) giữ nguyên: role superuser hoặc có quyền file, chương trình, tín hiệu bị từ chối ngoài `dev`.
+- **DBA-10** Giới hạn 30 lần gọi mỗi phút, chung mọi tool `fugue_db_*` và chung cho cả team.
+- Nội dung trong database là dữ liệu không tin cậy (DB-18): chữ trong dòng dữ liệu không bao giờ thay được một lần bấm của user.
+
+## 7. Kết nối của agent và dữ liệu thấy được
+
+- Mỗi lần gọi một kết nối mới rồi đóng, như §9 của trang Database.
+- Model chỉ nhận bản đã che, tối đa 200 dòng và 32 KB.
+- Host giữ phần đã đọc, chưa che, **chỉ trong RAM** để app hiển thị: tối đa 20 lần gọi mỗi phiên và 16 MiB mỗi host; bỏ khi vault khoá, phiên kết thúc hoặc host dừng. App đọc qua RPC chỉ cho principal `local`.
+
+## 8. UI
+
+- **DBA-11** Mọi việc hiển thị đi qua [lớp UI chung](/dev-kit/core-harness/agent-ui#14-lớp-điều-khiển-ui-chung-v03), theo các luật của nó (UIA-23 đến UIA-32).
+- **DBA-12** Mở bảng chỉ chạy `SELECT` do Fugue sinh, không kèm filter của agent, và app mở tab đó ở session `READ ONLY`. Filter agent gợi ý chỉ được **điền vào ô lọc**; user bấm Enter mới chạy. Muốn tự hiện dữ liệu đã lọc thì agent dùng `fugue_db_query` rồi mở kết quả của lần gọi đó.
+- **DBA-13** SQL nháp của agent nằm trong console, không tự chạy. Ký tự điều khiển và bidi hiện thấy được.
+- **DBA-14** Tab kết quả của agent hiện đúng các dòng host giữ, có nhãn "agent" và tên phiên. "Chạy lại" là lần chạy của user, trong session của user.
+- Mỗi lần gọi là một dòng trong panel hoạt động: tool, kết nối, SQL, số dòng, thời gian, lỗi.
+- "Ask agent" giữ như §10 của trang Database.
+
+## 9. Yêu cầu cho phần đọc catalog
+
+Bổ sung §8 của trang Database, áp cho cả user lẫn agent.
+
+| ID | Yêu cầu |
+| --- | --- |
+| **DBA-15** | Đọc catalog trong `BEGIN READ ONLY` với `SET LOCAL search_path = pg_catalog`, để không tên nào phân giải ra ngoài `pg_catalog` |
+| **DBA-16** | Đặt `lock_timeout` và `statement_timeout` cho mọi lần đọc catalog; bỏ cuộc ở client thì server không được còn chờ |
+| **DBA-17** | Khoá ngoại của hay tới bảng partition hiện một lần: bỏ ràng buộc con có `conparentid` cùng `conrelid` với cha |
+
+## 10. Thứ tự làm (host trước)
+
+| Bước | Nội dung |
+| --- | --- |
+| 1 | Đọc catalog, pool theo database, nguồn và nullability của cột kết quả |
+| 2 | `BrowseTable`, `CountRows` |
+| 3 | Export của user |
+| 4 | Lớp tool, các tool đọc, che dữ liệu, kiểm role, adapter MCP |
+| 5 | Các tool thay đổi và thẻ duyệt |
+| 6 | Lớp UI chung (H-63 §14): topic `ui:`, bốn việc, rồi Database đăng ký màn và `database.run_sql` |
+| 7 | Module GPUI và phần nhận yêu cầu hiển thị |
+
+Bước 6 chỉ có tác dụng nhìn thấy được sau bước 7. Mỗi bước là một hay nhiều PR riêng.
+
+## 11. Để người làm quyết
+
+Tên crate và cách chia file; cấu trúc bộ đệm kết quả trong giới hạn của §7; chữ trên thẻ; dạng cụ thể của các màn trong registry.
+
+## 12. Evidence
+
+| ID | Nội dung |
+| --- | --- |
+| **DBA-E01** | Mọi tool ở §5.2 hỏi ở mọi mode kể cả Full, không đề nghị "cho cả phiên"; từ chối thì không có statement nào tới server |
+| **DBA-E02** | Ghi trên `prod` và nhãn lạ bị từ chối; đổi nhãn hay đổi args giữa duyệt và thực thi bị từ chối |
+| **DBA-E03** | Statement ghi qua `fugue_db_query` bị chặn ở classifier, và lớp `READ ONLY` vẫn chặn khi bỏ classifier |
+| **DBA-E04** | Không schema tool nào có trường secret; bắt log, result và thẻ không thấy mật khẩu |
+| **DBA-E05** | Từng việc của DBA-08 bị từ chối |
+| **DBA-E06** | Không đường nào từ lớp UI chạy SQL của agent trong session của user |
+| **DBA-E07** | Mất kết quả `COMMIT` thì `outcome_unknown`, server không nhận lần chạy thứ hai |
+| **DBA-E08** | Cùng bảng test tool chạy trực tiếp trên lớp tool, không qua MCP bridge |
+| **DBA-E09** | Export của agent bị che; ghi đè, đường dẫn và symlink ra ngoài bị từ chối |
+| **DBA-E10** | PostgreSQL thật: đọc catalog không gọi hàm nào ngoài `pg_catalog`; bảng đang khoá trả lỗi trong thời hạn; khoá ngoại tới bảng partition hiện một lần |
+| **DBA-E11** | `database.run_sql`: không statement nào chạy trước khi user bấm; agent nhận đúng trạng thái, số dòng, lỗi, trạng thái transaction của lần chạy đó và không nhận dòng dữ liệu; lần chạy thứ hai và query khác không được báo; từ chối và hết hạn trả đúng kết cục |

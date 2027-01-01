@@ -21,6 +21,7 @@
     "task-hub",
     "ssh",
     "database",
+    "database-agent",
     "api-client",
     "argocd",
     "agent-ui",
