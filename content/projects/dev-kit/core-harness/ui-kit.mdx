@@ -5,6 +5,8 @@ description: H-51 — bộ component dùng chung của desktop app (Electron t�
 
 # UI kit
 
+**v0.14 (2027-01-01), chủ dự án quyết định 2027-01-01, Fugue FUG-726:** trong cửa sổ không được focus, một lượt quét shimmer dài 2,4 s thay cho 1,2 s; chữ mới của câu trả lời đang stream được mờ dần vào (§3.7; chi tiết ở [desktop app §5.4](/dev-kit/core-harness/desktop-app#54-cách-vẽ-transcript-v06)).
+
 **v0.13 (2026-12-30), chủ dự án duyệt 2026-12-30:** shimmer trong transcript quét ngắt quãng, một lượt 1,2 s mỗi 4 s (§3.7, UK-E17).
 
 **v0.12 (2026-12-30), chủ dự án duyệt 2026-12-30:** shimmer cho chữ báo agent đang làm trong transcript (§3.7, UK-E17).
@@ -185,7 +187,7 @@ Chủ dự án chốt (v0.3): mọi component có chuyển động phù hợp. M
 | Núm switch | Trượt có nảy; khi nhấn núm giãn ngang | Bouncy |
 | Khung giả khi tải (§4.3) | Dải sáng quét ngang (shimmer) | Đều, không spring; chỉ xin frame khi đang hiện |
 | Kéo đổi kích thước, kéo thả | Bám con trỏ, không spring; thả ra thì đứng yên | — |
-| Không animate | Vị trí con trỏ chữ (chỉ nhấp nháy), số liệu và chữ của dữ liệu, cuộn do người dùng, vị trí vùng chọn chữ | — |
+| Không animate | Vị trí con trỏ chữ (chỉ nhấp nháy), số liệu và chữ của dữ liệu (ngoại lệ v0.14: chữ mới của câu trả lời đang stream trong transcript), cuộn do người dùng, vị trí vùng chọn chữ | — |
 
 Giá trị của bốn token (v0.7, Fugue FUG-74). Chủ dự án chọn sau khi dùng thử bản build. "Đạt 90%" và "dừng 99%" là thời điểm giá trị đi được 90% và 99% quãng đường:
 
@@ -213,7 +215,7 @@ Luật chung:
 
 Mục đích: nhìn vào là biết agent còn chạy, chưa treo, khi chưa có nội dung mới để xem. Dải sáng quét ngang trên chữ, không spring.
 
-**Nhịp quét (v0.13):** một lượt quét dài 1,2 s, lượt sau bắt đầu 4 s sau khi lượt trước bắt đầu. Lượt đầu chạy ngay khi một chỗ bắt đầu được shimmer. Giữa hai lượt chữ đứng yên. Đổi nhãn không khởi động lại lượt quét.
+**Nhịp quét (v0.13):** một lượt quét dài 1,2 s, lượt sau bắt đầu 4 s sau khi lượt trước bắt đầu. Lượt đầu chạy ngay khi một chỗ bắt đầu được shimmer. Giữa hai lượt chữ đứng yên. Đổi nhãn không khởi động lại lượt quét. (v0.14) Trong cửa sổ không được focus, một lượt quét dài 2,4 s, nhịp vẫn 4 s; lượt đang chạy giữ độ dài lúc bắt đầu.
 
 | Hàng | Shimmer phần nào | Không shimmer |
 | --- | --- | --- |
