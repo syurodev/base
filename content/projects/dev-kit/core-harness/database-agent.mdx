@@ -5,7 +5,7 @@ description: Agent làm được việc của module Database qua tool của hos
 
 # Agent điều khiển module Database
 
-Trạng thái: **v0.2 (2027-01-01), chủ dự án duyệt.** Chưa có code. Chủ dự án yêu cầu agent điều khiển hoàn toàn module Database, kể cả UI, mọi thay đổi dữ liệu đều hỏi quyền, và chọn hướng "qua host, UI hiện lên". Khi duyệt, chủ dự án yêu cầu lớp điều khiển UI phải chung cho mọi module; v0.2 vì thế dùng [lớp UI chung](/dev-kit/core-harness/agent-ui#14-lớp-điều-khiển-ui-chung-v03) thay cho hai tool riêng của v0.1. **v0.3 (2027-01-01), chủ dự án duyệt:** agent nhận SQL user đã sửa, vòng đời của yêu cầu theo lớp UI chung, view chỉ tải khi user bấm, và mode Plan được kiểm trước `Decide`. **v0.4 (2027-01-01), PM chốt theo uỷ quyền:** dùng `target` nhiều khoá, kho kết quả và khung kết cục chung của lớp UI v0.5.
+Trạng thái: **v0.2 (2027-01-01), chủ dự án duyệt.** Chưa có code. Chủ dự án yêu cầu agent điều khiển hoàn toàn module Database, kể cả UI, mọi thay đổi dữ liệu đều hỏi quyền, và chọn hướng "qua host, UI hiện lên". Khi duyệt, chủ dự án yêu cầu lớp điều khiển UI phải chung cho mọi module; v0.2 vì thế dùng [lớp UI chung](/dev-kit/core-harness/agent-ui#14-lớp-điều-khiển-ui-chung-v03) thay cho hai tool riêng của v0.1. **v0.3 (2027-01-01), chủ dự án duyệt:** agent nhận SQL user đã sửa, vòng đời của yêu cầu theo lớp UI chung, view chỉ tải khi user bấm, và mode Plan được kiểm trước `Decide`. **v0.4 (2027-01-01), PM chốt theo uỷ quyền:** dùng `target` nhiều khoá, kho kết quả và khung kết cục chung của lớp UI v0.5. **v0.5 (2027-01-01), chủ dự án yêu cầu sửa:** DBA-17 thêm chiều trỏ vào; thử trên PostgreSQL 17, bảng tham chiếu có 300 partition chiếm hết danh sách khoá trỏ vào.
 
 Trang này **thay** [Database](/dev-kit/core-harness/database) §9 và §10. Nó không đổi UIA-01 và UIA-10 cho lớp UI; agent lưu hay xoá kết nối bằng tool riêng ở §5.2.
 
@@ -167,7 +167,7 @@ Bổ sung §8 của trang Database, áp cho cả user lẫn agent.
 | --- | --- |
 | **DBA-15** | Đọc catalog trong `BEGIN READ ONLY` với `SET LOCAL search_path = pg_catalog`, để không tên nào phân giải ra ngoài `pg_catalog` |
 | **DBA-16** | Đặt `lock_timeout` và `statement_timeout` cho mọi lần đọc catalog; bỏ cuộc ở client thì server không được còn chờ |
-| **DBA-17** | Khoá ngoại của hay tới bảng partition hiện một lần: bỏ ràng buộc con có `conparentid` cùng `conrelid` với cha |
+| **DBA-17** | Khoá ngoại của hay tới bảng partition hiện một lần: bỏ ràng buộc con có `conparentid` cùng `conrelid` với cha. Ở chiều trỏ vào (bảng khác tham chiếu tới) bỏ thêm ràng buộc con cùng `confrelid` với cha, để bảng tham chiếu có nhiều partition chỉ hiện một lần; khi xem khoá trỏ ra của một partition thì khoá của nó vẫn hiện |
 
 ## 10. Thứ tự làm (host trước)
 
@@ -200,7 +200,7 @@ Tên crate và cách chia file; cấu trúc bộ đệm kết quả trong giới
 | **DBA-E07** | Mất kết quả `COMMIT` thì `outcome_unknown`, server không nhận lần chạy thứ hai |
 | **DBA-E08** | Cùng bảng test tool chạy trực tiếp trên lớp tool, không qua MCP bridge |
 | **DBA-E09** | Export của agent bị che; ghi đè, đường dẫn và symlink ra ngoài bị từ chối |
-| **DBA-E10** | PostgreSQL thật: đọc catalog không gọi hàm nào ngoài `pg_catalog`; bảng đang khoá trả lỗi trong thời hạn; khoá ngoại tới bảng partition hiện một lần |
+| **DBA-E10** | PostgreSQL thật: đọc catalog không gọi hàm nào ngoài `pg_catalog`; bảng đang khoá trả lỗi trong thời hạn; khoá ngoại tới bảng partition hiện một lần; bảng tham chiếu có hàng trăm partition chỉ hiện một lần ở chiều trỏ vào và không đẩy bảng tham chiếu khác ra khỏi danh sách |
 | **DBA-E11** | `database.run_sql`: không statement nào chạy trước khi user bấm; agent nhận đúng trạng thái, số dòng, lỗi, trạng thái transaction của lần chạy đó và không nhận dòng dữ liệu; lần chạy thứ hai và query khác không được báo; từ chối và hết hạn trả đúng kết cục; user sửa SQL thì dòng báo đổi trước khi chạy và agent nhận SQL đã chạy; commit sau đó được thấy khi gọi lại với `request_id` |
 | **DBA-E12** | Mode Plan: không tool nào ở §5.2 tạo thẻ, kể cả khi đổi sang Plan lúc thẻ đang chờ thì cũng không chạy |
 | **DBA-E13** | PostgreSQL thật: agent mở view, materialized view, foreign table và bảng partition có nhánh foreign thì không có `SELECT` nào tới server trước khi user bấm; bảng thường tự tải |
